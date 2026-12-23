@@ -4,6 +4,8 @@ Read this at intake, every time. It decides what you must tell the user before o
 
 Legal basis current as of the 2020 Patent Law, the 2023 Implementing Regulations (effective 2024-01-20) and the 专利审查指南 as amended by CNIPA Order No. 84 (effective 2026-01-01). If the user's situation depends on a detail not covered here, say so and recommend an attorney.
 
+最后复核：2026-12；《专利审查指南》更新后需复核。
+
 ## Contents
 
 1. Disclosure and novelty (the paper itself may be prior art)
@@ -84,9 +86,10 @@ If the paper uses personal, biometric or medical data, or makes decisions about 
 
 ## 6. Drafting notes
 
-Put this in `notes` (rendered into the 撰写说明 file, never into the application):
+Put this in the JSON and the 撰写说明 file (never in the application):
 
-- `disclosure_status`: what you found and what it means (one short paragraph).
+- `disclosure`: the structured record `{status, filing_date, events, grace_period_case}` described in `document-generation.md`. The checker computes the six-month window only from `filing_date` (never today): G11 requires events when `public`, G12 warns on a missing/invalid event date, G13 warns when an event predates the six-month window, G14 when it falls inside it (only the four 专利法第24条 cases may save novelty; arXiv, code, talks and ordinary conferences do not qualify), G16 restricts `grace_period_case` to public cases and G17 repeats the declaration/two-month proof reminder. `unknown` is informational (G18); a complete draft with neither this record nor the legacy text gets G20.
+- `disclosure_status`: what you found and what it means (one short paragraph). Still accepted and rendered after the structured section (G19 is informational when it is the only record).
 - `risks`: novelty/disclosure risk; subject-matter (客体) risk and how the draft addresses it; ethics/data issues; claim-scope concerns.
 - `patentability`: one or two sentences on how the claims establish technical character.
 - `handover`: what the applicant must still supply (rendered first in the 撰写说明, together with every `gaps` entry and the standard ownership / disclosure / search items).

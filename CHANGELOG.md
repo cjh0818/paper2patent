@@ -1,5 +1,26 @@
 # 更新记录
 
+## 2026-12 · 检查能力优化
+
+本次在既有生成流程上增强自动检查。示例 JSON 仅调整一处正文措辞（删除对“论文”的引用，`support_map`/`notes` 旧字段结构保持不变），示例仍为 0 ERROR / 0 WARN（新增 S05、G19 两条 INFO）。
+
+### 检查与生成
+
+- **特征级支持与术语一致性**：`support_map` 支持逐特征对象（`claim`/`feature`/`location`/`quote`/`description`），新增 S05–S08；`--source` 可选启用 S11 原文摘录核对；`term_glossary` 对应 S09/S10。旧字符串格式仍可用，仅给 S05 INFO。
+- **结构化公开状态**：新增 `disclosure`（`status`/`filing_date`/`events`/`grace_period_case`），G10–G21 只基于 JSON 的 `filing_date` 计算六个月时间窗；未提供时保留 `notes.disclosure_status` 兼容并给 G19 INFO；完整草稿两者都无给 G20 WARN；claims-only 不触发。
+- **权利要求布局**：C26 引用越界、C27 电子设备/存储介质/程序产品权利要求须引用方法权利要求、C28 `notes.module_map`、C29 多独立权利要求需 `claim_plan` 或 `unity`。
+- **附图一致性**：F11–F13 检查权利要求1步骤覆盖/可达性和节点标签 2-gram 覆盖率；绘图脚本新增保守重叠检查（节点、标签、标签与节点、标签与非所属边），只进入 `validation.warnings`，不改变 `passes`。
+- **交付物验收**：新增 `scripts/verify_deliverables.py`，G30–G40 检查 DOCX 五部分/分页/图注、撰写说明与信息泄露、notes/PDF/预览存在性及 `core.xml`；`【待补充】` 只 WARN，示例产物退出 0。
+- **撰写说明**：新增结构化公开状态章节（事件表 + 结论）、v2 `support_map` 五列表、术语表、模块映射；旧 `notes.disclosure_status` 文本仍保留。
+- **文档**：README 的 Prompt 模板顶部加旧版提示，补充复核日期与 `verify_deliverables.py` 目录项；两篇法律相关 reference 加法律依据版本与最后复核日期；删除两个遗留 reference 文件并同步 `.claude` 镜像。
+
+### 限制与兼容
+
+- 新检查以 WARN/INFO 为主，避免对旧 JSON 新增硬失败；结构化 disclosure 缺失仅在完整草稿给 G20 WARN。
+- S11 仅在显式传 `--source` 时启用；文本匹配先去除空白、标点及“所述”，同义改写仍可能触发 S06，需人工判断。
+- F11–F13 与绘图重叠检查为启发式，示例不触发；重叠检查阈值保守，仅提示，不阻塞生成。
+- `verify_deliverables.py` 检查结构与信息泄露，不判断法律/技术质量；PDF/预览只检查存在性。
+
 ## 2026-10 · paper2patent Skill 升级
 
 本次升级重写了 `skills/paper2patent/`（`.claude/skills/paper2patent/` 同步），目标是让生成的申请文件可以直接交给专利代理师审核，减少返工。下面先列旧版的实测问题，再说明改动。
@@ -51,7 +72,7 @@
 - 新增"论文→专利"对照表：哪些内容保留、改写或删除；消融实验对应从属权利要求；局限与未来工作不进入申请文件。
 - 修正原 Pro 模板中不符合中国实务的写法：权利要求前加"#"、摘要写"参见附图X"、摘要带关键词段。
 
-**权利要求布局**（`references/claims-drafting.md`，取代 claims-and-specification-rules.md）
+**权利要求布局**（`references/claims-drafting.md`，取代旧版权限要求与说明书撰写规范）
 
 - 先规划权利要求树：最接近现有技术 → 区别特征 → 权利要求1的必要技术特征 → 按价值排序的后备特征。
 - 默认布局为"方法1–6 + 装置7 + 电子设备8 + 存储介质9"，控制在10项以内（第11项起每项收附加费）。

@@ -33,7 +33,7 @@
 | ✅ 自动检查 | 禁用词、单句号、引用关系、引用基础、摘要字数、附图编号与附图标记一致性等 |
 | ⚠️ 风险与缺口 | 论文公开与新颖性、AI/算法发明的客体问题、充分公开核查与待补充材料清单 |
 
-撰写依据：《专利法》（2020年修正）、《专利法实施细则》（2023年修订）、《专利审查指南》（2026年1月1日施行版）。
+撰写依据：《专利法》（2020年修正）、《专利法实施细则》（2023年修订）、《专利审查指南》（2026年1月1日施行版）。最后复核：2026-12；《专利审查指南》更新后需复核。
 
 ## 快速开始
 
@@ -105,7 +105,8 @@ skills/paper2patent/                 Skill 主版本（.claude/skills/paper2pate
 │   ├── check_patent_draft.py        自动形式与范围检查
 │   ├── generate_patent_drawings.py  黑白专利附图（SVG + PNG）
 │   ├── generate_patent_docx.py      申请文件与撰写说明（DOCX）
-│   └── export_patent_pdf.py         PDF 导出与逐页预览
+│   ├── export_patent_pdf.py         PDF 导出与逐页预览
+│   └── verify_deliverables.py       生成文件验收（结构、分页、图注、信息泄露）
 └── assets/example_patent_content.json   完整的结构化内容示例
 evals/                               评估方案：评分细则、盲评流程、结构检查脚本
 ```
@@ -114,9 +115,11 @@ evals/                               评估方案：评分细则、盲评流程�
 
 ## Prompt 模板
 
-> 💡 **使用说明**：以下 Prompt 可直接复制到聊天框中与大模型交互使用。每个 Prompt 都经过精心设计，请完整复制使用以获得最佳效果。
+> ⚠️ **旧版模板提示**：以下 Flash / Pro / Gemini 模板属于旧版，仅用于速览思路，未同步本仓库现行规范。其中的“权利要求加#”、摘要关键词段等写法与新规范冲突；正式生成或检查申请文件请使用 [paper2patent Skill](#paper2patent-skill)。
+
+> 💡 **使用说明**：以下 Prompt 可复制到聊天框中用于了解旧版模板的思路；它们不再代表本仓库现行规范，不建议作为正式产出直接使用。
 >
-> 这三个模板用于在对话中直接生成纯文本。需要 Word/PDF 文件、规范附图和自动检查时，建议使用上面的 [paper2patent Skill](#paper2patent-skill)。
+> 这三个模板用于在对话中直接生成纯文本，仅作速览。需要 Word/PDF 文件、规范附图和自动检查时，请使用上面的 [paper2patent Skill](#paper2patent-skill)。
 
 ### 论文转专利 Flash
 

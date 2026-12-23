@@ -1,5 +1,6 @@
 # Local-only working directories
 test/
+tests/
 plan/
 reference_skills/
 user.md

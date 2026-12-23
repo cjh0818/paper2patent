@@ -80,6 +80,8 @@ Ten claims are covered by the filing fee; each claim from the 11th onward costs 
 
 Adapt for other subject matter: a physical device or system gets structural product claims (components and their connections); a hardware–software system may need a system claim instead of the program-module apparatus. Add a system claim only when the paper describes a system architecture.
 
+Record the apparatus modules in `notes.module_map` (`claim`, `module`, and `step` or `feature`). C28 warns when a module is not in the corresponding apparatus claim, the step/feature is not in claim 1 or the description, or the mapping is incomplete. When there is more than one independent claim, explain the layout or unity in `notes.claim_plan` or `notes.unity` (C29).
+
 ## 3. Claim formats
 
 Independent method claim (前序部分 + 其特征在于 + 特征部分; steps separated by semicolons):
@@ -134,14 +136,16 @@ Step numbers (S101) are optional in claims; if used, they must match the flowcha
 - **Formulas** are allowed; define each variable inside the claim ("其中，R(x)表示……").
 - **Antecedent basis**: introduce a feature without "所述" ("得到光照图"), then refer back with "所述光照图". In a dependent claim, "所述X" requires X in the claim chain it depends on; a new feature is introduced with "还包括……" and no "所述".
 - **Subject consistency**: a dependent claim repeats the subject of the claim it refers to ("根据权利要求1所述的视频配乐生成方法"); it may not change category (a 装置 claim cannot depend on a 方法 claim).
-- **Dependency rules**: refer only to earlier claims; a multiple dependent claim refers alternatively (或 / 中任一项) and cannot serve as the basis of another multiple dependent claim (实施细则第25条).
+- **Dependency rules**: refer only to earlier claims; a multiple dependent claim refers alternatively (或 / 中任一项) and cannot serve as the basis of another multiple dependent claim (实施细则第25条). Reference numbers must fall within 1–the total number of claims (C26). Independent electronic-device, storage-medium and program-product claims must cite a method claim in their reference range (C27); a dependent carrier claim may refer to a preceding claim of the same category.
 - **Terms** match the description exactly.
 
 `scripts/check_patent_draft.py` tests all of these mechanically, including a heuristic for antecedent basis. Treat its `C14` warnings seriously: they are usually real.
 
 ## 5. Support (以说明书为依据)
 
-Each claim feature must appear in the description in the same wording, with enough detail to implement it. Maintain `support_map` in the JSON: for each claim, the paper locations its features come from. A claim whose features you cannot map to the paper is a fidelity problem; fix the claim, not the map.
+Each claim feature must appear in the description in the same wording, with enough detail to implement it. Maintain `support_map` in the JSON: for each claim, the paper locations its features come from. The per-feature v2 form records `claim`, `feature`, `location`, `quote` and `description`; S06–S08 warn about wording, missing fields and key/claim mismatches, and S11 compares quotes with `--source`. A claim whose features you cannot map to the paper is a fidelity problem; fix the claim, not the map. The legacy string lists remain accepted (S05 is informational).
+
+Use `term_glossary` for the chosen term and its aliases: S09 warns if the term is absent from the description, S10 if a listed claim uses an alias. The same wording must then be used in claims, description and drawings.
 
 ## 6. Common failures
 

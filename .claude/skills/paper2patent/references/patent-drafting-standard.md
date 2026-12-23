@@ -4,6 +4,8 @@ The normative standard for the content of a Chinese invention application drafte
 
 Legal anchors: 专利法第26条 (说明书清楚完整、权利要求以说明书为依据、摘要简要说明技术要点)；实施细则第20–26条；专利审查指南第一部分第一章、第二部分第二章.
 
+法律依据版本：《专利法》（2020年修正）、《专利法实施细则》（2023年修订）、《专利审查指南》（2026年1月1日施行版）；最后复核：2026-12。
+
 ## Contents
 
 1. Language rules for the whole application
@@ -17,7 +19,7 @@ Legal anchors: 专利法第26条 (说明书清楚完整、权利要求以说明�
 ## 1. Language rules
 
 - Simplified Chinese, technical register. Refer to the invention as 本发明 / 本申请 / 本实施例. Never 本文、本论文、我们、作者、实验室、本工作.
-- One term per concept across abstract, claims, description and drawings. If the paper alternates between "encoder" and "feature extractor", pick one Chinese term and use it everywhere.
+- One term per concept across abstract, claims, description and drawings. If the paper alternates between "encoder" and "feature extractor", pick one Chinese term and use it everywhere. Record the chosen term, the paper's aliases, the claims that use it and its description location in `term_glossary` (checker S09/S10).
 - First use of an abbreviation: Chinese name + English full name + abbreviation, e.g. 大语言模型（Large Language Model，LLM）; afterwards the Chinese term or the abbreviation.
 - Formulas are allowed; define every symbol right after the formula ("其中，x表示……"). Number formulas in the description as （1）、（2）.
 - No commercial or self-praising language (最先进、领先、革命性、完美、SOTA) anywhere; 实施细则第20条 and 第26条 forbid it in the description and abstract.
@@ -139,5 +141,7 @@ For each answer: if the paper gives it, make sure the description states it (cit
 ```
 
 Every `gap` item flows automatically into the handover checklist at the top of the 撰写说明. Also set `notes.worked_example` to the paper location of a complete worked instance of the core mechanism if one exists (case study, appendix sample); if it is absent, the checklist asks the inventors for a real run record (input → intermediate artefacts → output).
+
+Record fidelity feature by feature in `support_map` (see `document-generation.md`): each v2 entry carries `claim`, `feature`, `location`, `quote` and the description paragraph. S06 warns when the feature wording is not found in the description, S07 when the paper location or quote is missing, S08 when the key and `claim` disagree. Legacy string lists remain accepted (S05 is informational), but they cannot be checked at this granularity.
 
 Typical gaps in LLM/agent papers: prompt templates; the format of structured messages between components; judgement criteria of LLM-based checks; how failures are attributed to a stage; backend label vocabularies; configuration of optional branches the claims cover (e.g. the no-video path).

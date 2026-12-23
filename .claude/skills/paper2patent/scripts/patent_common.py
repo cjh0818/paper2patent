@@ -8,6 +8,8 @@ render PNG images.
 
 from __future__ import annotations
 
+import calendar
+import datetime as _dt
 import json
 import os
 import re
@@ -109,6 +111,177 @@ def resolve_path(raw: str, base_dir: Path) -> Path:
     if cwd_candidate.exists():
         return cwd_candidate.resolve()
     return candidate.resolve()
+
+
+# ---------------------------------------------------------------------------
+# Normalisation shared by the checker and the DOCX generator
+# ---------------------------------------------------------------------------
+
+def normalize_text(value: Any, drop_pronoun: bool = True) -> str:
+    """Punctuation/whitespace-insensitive form used for containment checks.
+
+    Chinese characters and alphanumerics are kept; whitespace, punctuation and
+    underscores are dropped. ``所述`` is removed unless ``drop_pronoun`` is
+    false, because patent drafts legitimately add or omit it between a first
+    mention and a reference.
+    """
+    text = re.sub(r"[\W_]+", "", str(value or ""), flags=re.UNICODE)
+    if drop_pronoun:
+        text = text.replace("所述", "")
+    return text.casefold()
+
+
+def as_claim_int(value: Any) -> int | None:
+    """Return a claim number from an int or numeric string, else None."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value
+    if isinstance(value, str) and value.strip().isdigit():
+        return int(value.strip())
+    return None
+
+
+def normalize_support_entry(value: Any, claim_key: Any = None) -> dict[str, Any] | None:
+    """Normalise one support_map value into a common entry dict.
+
+    Legacy values are strings like ``"论文§3.1"``. The current form is a dict
+    with ``claim``, ``feature``, ``location``, ``quote`` and ``description``.
+    """
+    if isinstance(value, str):
+        text = value.strip()
+        if not text:
+            return None
+        return {"legacy": True, "claim": as_claim_int(claim_key), "feature": "",
+                "location": text, "quote": "", "description": ""}
+    if isinstance(value, dict):
+        return {
+            "legacy": False,
+            "claim": as_claim_int(value.get("claim")),
+            "feature": str(value.get("feature") or "").strip(),
+            "location": str(value.get("location") or "").strip(),
+            "quote": str(value.get("quote") or "").strip(),
+            "description": str(value.get("description") or "").strip(),
+        }
+    return None
+
+
+def normalize_support_map(raw: Any) -> dict[str, list[dict[str, Any]]]:
+    """Normalise both the legacy string map and the per-feature v2 map."""
+    if not isinstance(raw, dict):
+        return {}
+    result: dict[str, list[dict[str, Any]]] = {}
+    for key, value in raw.items():
+        items = value if isinstance(value, list) else [value]
+        entries: list[dict[str, Any]] = []
+        for item in items:
+            entry = normalize_support_entry(item, key)
+            if entry is not None:
+                entries.append(entry)
+        if entries:
+            result[str(key)] = entries
+    return result
+
+
+def support_map_is_legacy(raw: Any) -> bool:
+    """True when support_map uses only the old list-of-strings form."""
+    if not isinstance(raw, dict) or not raw:
+        return False
+    for value in raw.values():
+        items = value if isinstance(value, list) else [value]
+        for item in items:
+            if not isinstance(item, str):
+                return False
+    return True
+
+
+def normalize_term_glossary(raw: Any) -> list[dict[str, Any]]:
+    """Normalise ``term_glossary`` (a list, or one object) for checks/rendering."""
+    if isinstance(raw, dict):
+        raw = [raw]
+    if not isinstance(raw, list):
+        return []
+    entries: list[dict[str, Any]] = []
+    for item in raw:
+        if not isinstance(item, dict):
+            continue
+        term = str(item.get("term") or "").strip()
+        aliases_raw = item.get("aliases")
+        if isinstance(aliases_raw, str):
+            aliases_raw = [aliases_raw]
+        aliases = [str(alias).strip() for alias in (aliases_raw or [])
+                   if alias is not None and str(alias).strip()]
+        claims_raw = item.get("claims")
+        if claims_raw is None:
+            claims_raw = []
+        elif not isinstance(claims_raw, list):
+            claims_raw = [claims_raw]
+        claims = [num for num in (as_claim_int(value) for value in claims_raw) if num is not None]
+        entries.append({
+            "term": term,
+            "aliases": aliases,
+            "claims": claims,
+            "description": str(item.get("description") or "").strip(),
+        })
+    return entries
+
+
+# ---------------------------------------------------------------------------
+# Structured disclosure (paper publication / grace-period record)
+# ---------------------------------------------------------------------------
+
+DISCLOSURE_FIELDS = ("status", "filing_date", "events", "grace_period_case")
+DISCLOSURE_STATUSES = {"not_public", "public", "unknown"}
+DISCLOSURE_EVENT_TYPES = {
+    "arxiv", "preprint", "journal", "conference", "proceedings", "code",
+    "talk", "poster", "thesis", "project_page", "other",
+}
+GRACE_PERIOD_CASES = {
+    "emergency", "exhibition", "academic_meeting", "unauthorized_leak",
+}
+
+
+def disclosure_object(data: dict[str, Any]) -> tuple[Any, bool]:
+    """Return the structured disclosure object and whether it was supplied.
+
+    Accepted locations, in order: top-level ``disclosure``, the four fields
+    directly at top level, or ``notes.disclosure``.
+    """
+    if not isinstance(data, dict):
+        return None, False
+    if "disclosure" in data:
+        return data.get("disclosure"), True
+    if any(field in data for field in DISCLOSURE_FIELDS):
+        return {field: data.get(field) for field in DISCLOSURE_FIELDS if field in data}, True
+    notes = data.get("notes")
+    if isinstance(notes, dict) and "disclosure" in notes:
+        return notes.get("disclosure"), True
+    return None, False
+
+
+def parse_iso_date(value: Any) -> _dt.date | None:
+    """Parse YYYY-MM-DD (a date object is returned as-is); invalid -> None."""
+    if isinstance(value, _dt.datetime):
+        return value.date()
+    if isinstance(value, _dt.date):
+        return value
+    if not isinstance(value, str) or not value.strip():
+        return None
+    try:
+        return _dt.date.fromisoformat(value.strip())
+    except ValueError:
+        return None
+
+
+def six_months_before(value: _dt.date) -> _dt.date:
+    """Calendar-month subtraction, clamped to the last day of the target month."""
+    month = value.month - 6
+    year = value.year
+    if month <= 0:
+        month += 12
+        year -= 1
+    last_day = calendar.monthrange(year, month)[1]
+    return _dt.date(year, month, min(value.day, last_day))
 
 
 # ---------------------------------------------------------------------------

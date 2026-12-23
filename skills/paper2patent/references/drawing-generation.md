@@ -84,6 +84,16 @@ The checker warns (code F10) when the claims describe such a mechanism but no dr
 - Keep labels short: a step is a verb phrase (动作 + 对象 + 结果), not a sentence with reasons. The generator wraps long labels and never truncates them, so an overly long label produces a big box, not missing text.
 - If the paper's figure contains elements outside the claimed invention (e.g. a baseline branch, a loss used only for an ablation), leave them out or mark them clearly in the description.
 
+## Consistency checks
+
+The checker compares the drawings with claim 1 and the description:
+
+- **F11** warns when claim 1 uses step numbers (`S101`…) that the main figure (图1 or the 摘要附图) does not cover as node labels.
+- **F12** warns when two consecutive claim-1 steps have no directed path in the main figure, or are reachable only in reverse. Add the decision/return edges or the intermediate step; do not reorder the claim to fit a wrong drawing.
+- **F13** warns when the node labels' 2-gram coverage against the claims plus description falls below 50%. Use the same terms as the text; labels taken from another paper are the usual cause.
+
+The drawing validator also emits advisory overlap warnings for node boxes, edge labels, label–node overlaps and labels crossing an unrelated edge. These are placed in `drawing_assets[].validation.warnings`; they do not change `passes` and never trigger the checker's ERROR exit. Fix real overlaps by shortening labels, reordering `nodes`, or splitting a crowded figure. Containers are ignored because they intentionally surround the nodes.
+
 ## Keeping figures legible
 
 - Aim for at most ~15 nodes and at most 3 boxes side by side per figure. A paper's overview figure often needs two patent figures (e.g. scene understanding / music planning). The generator warns when a figure has many nodes or when the text would print smaller than ≈2.2 mm.

@@ -22,15 +22,15 @@ A strong draft does four things the paper itself does not:
 
 - Pick the mode: `direct` (default: draft everything, mark gaps), `human-in-loop` (confirm disclosure status, invention points and claim plan with the user before drafting), `text-only` (no files), `claims-only`, or `review` (check an existing draft against the paper).
 - Read the **whole** paper: every section, equation, figure, caption, table and appendix. For a PDF, render the pages that contain the method figures and look at them; for text-only input, work from the figure descriptions and captions. The drawings must follow the paper's actual structure. See `references/input-requirements.md` for PDF handling and the minimum input.
-- Establish the **disclosure status** (arXiv? accepted/published? public code? talk?) and dates. This decides whether the patent can still be novel. Read `references/patentability-and-disclosure.md` — every time, because the answer changes what you tell the user.
+- Establish the **disclosure status** (arXiv? accepted/published? public code? talk?) and dates. This decides whether the patent can still be novel. Read `references/patentability-and-disclosure.md` — every time, because the answer changes what you tell the user. Record it in the JSON `disclosure` object (`status`, `filing_date`, `events`, `grace_period_case`) so the checker can test the six-month window against `filing_date` (G10–G21); keep the short narrative in `notes.disclosure_status`.
 
 ### 2. Source fact sheet (internal)
 
-Before drafting, list the technical facts you will rely on, each with its location (§3.2, Eq. (4), Fig. 2, Table 3, Appendix B). Separate: (a) the paper's own contributions, (b) prior art the paper describes (related work, baselines), (c) experimental settings and results. This list is the backbone for fidelity, for `support_map`, and for the 背景技术 section. Do not show it to the user unless asked.
+Before drafting, list the technical facts you will rely on, each with its location (§3.2, Eq. (4), Fig. 2, Table 3, Appendix B). Separate: (a) the paper's own contributions, (b) prior art the paper describes (related work, baselines), (c) experimental settings and results. This list is the backbone for fidelity, for `support_map` (prefer v2 entries with `feature`, `location`, `quote`, `description`), and for the 背景技术 section. Record the chosen Chinese term and its paper aliases in `term_glossary`. Do not show it to the user unless asked.
 
 ### 3. Invention mining and claim plan
 
-Identify the closest prior art (usually the strongest baseline or the method the paper improves on), the distinguishing features, the technical problem they solve and the technical effect they produce. Then plan the claim tree before writing any claim: triage every candidate claim-1 feature (necessary / embodiment choice / interface detail), give each separable mechanism its own dependent claim (one fallback position per claim, never merged to save numbering), check that every branch of a generalised claim 1 is supported in the description, add the standard carrier claims, and record all of this in `notes.claim_plan`. Do not simply transcribe the paper's pipeline into claim 1. Read `references/claims-drafting.md`.
+Identify the closest prior art (usually the strongest baseline or the method the paper improves on), the distinguishing features, the technical problem they solve and the technical effect they produce. Then plan the claim tree before writing any claim: triage every candidate claim-1 feature (necessary / embodiment choice / interface detail), give each separable mechanism its own dependent claim (one fallback position per claim, never merged to save numbering), check that every branch of a generalised claim 1 is supported in the description, add the standard carrier claims, and record all of this in `notes.claim_plan`. When the apparatus has modules, map them to their apparatus claim and method step in `notes.module_map`; if there is more than one independent claim, explain the layout/unity in `notes.claim_plan` or `notes.unity` (C28/C29). Do not simply transcribe the paper's pipeline into claim 1. Read `references/claims-drafting.md`.
 
 ### 4. Draft the five parts
 
@@ -40,7 +40,7 @@ Then run the **sufficiency audit** (`patent-drafting-standard.md` §7): for ever
 
 ### 5. Drawings
 
-Design each figure as an explicit graph of nodes and edges taken from the paper's figures and method text. If the method checks, revises, retries or iterates, draw that loop (decision node + return edge) in the flowchart that illustrates claim 1, not just the success path. Read `references/drawing-generation.md`. A typical AI-method set: method flowchart (图1, also the 摘要附图), model/data-flow diagram redrawn from the paper's main figure, apparatus block diagram with reference numerals, electronic-device diagram.
+Design each figure as an explicit graph of nodes and edges taken from the paper's figures and method text. If the method checks, revises, retries or iterates, draw that loop (decision node + return edge) in the flowchart that illustrates claim 1, not just the success path. Read `references/drawing-generation.md`. Node labels must cover the claim-1 step numbers and reuse the claims/description terms (F11–F13); after generation, inspect the validator's advisory overlap warnings in `drawing_assets[].validation.warnings` and fix real overlaps. A typical AI-method set: method flowchart (图1, also the 摘要附图), model/data-flow diagram redrawn from the paper's main figure, apparatus block diagram with reference numerals, electronic-device diagram.
 
 ### 6. Assemble, check, generate
 
@@ -51,11 +51,15 @@ python <skill>/scripts/check_patent_draft.py patent.json
 python <skill>/scripts/generate_patent_drawings.py patent.json -o out --update-json
 python <skill>/scripts/generate_patent_docx.py patent.json -o out/<名称>_专利申请文件.docx --require-drawings
 python <skill>/scripts/export_patent_pdf.py out/<名称>_专利申请文件.docx -o out/<名称>_专利申请文件.pdf --preview-dir out/preview
+python <skill>/scripts/verify_deliverables.py --content-json patent.json \
+    --docx out/<名称>_专利申请文件.docx --notes out/<名称>_专利申请文件_撰写说明.docx \
+    --pdf out/<名称>_专利申请文件.pdf --previews out/preview --require-pdf
 ```
 
-- Fix every `ERROR` from the checker and judge every `WARN`; rerun until clean. The checker catches the formal defects (single period, uncertain words, dependency rules, antecedent basis, 300-character abstract, figure numbering, reference numerals) that are easy to miss when re-reading your own text, and warns about scope problems (code field names or negative limitations in claims, an over-long or enumeration-heavy claim 1, a revision loop that no drawing shows, drafting remarks in the description).
-- Look at every generated drawing PNG and at the preview pages before delivering. Fix the JSON and regenerate if anything is cramped, wrong or unsupported.
-- The DOCX step also writes `<名称>_专利申请文件_撰写说明.docx`: it opens with the handover checklist (every `【待补充】`, `notes.handover`, plus ownership, disclosure date and prior-art search), followed by disclosure risk, claim plan, support map, drawing sources and check results. Keep all non-application content there, not in the application file.
+- Fix every `ERROR` from the checker and judge every `WARN`; rerun until clean. The checker catches the formal defects (single period, uncertain words, dependency rules, antecedent basis, 300-character abstract, figure numbering, reference numerals), claim-layout errors (C26–C29), feature-level support/term issues (S05–S11), structured-disclosure time-window issues (G10–G21, computed only from `filing_date`), and drawing consistency (F11–F13). `check_patent_draft.py --source paper.txt` additionally compares v2 `quote` entries with the paper. A `【待补充】` in direct mode is only a WARN and never makes the command fail.
+- Look at every generated drawing PNG and at the preview pages before delivering. Fix the JSON and regenerate if anything is cramped, wrong or unsupported. The drawing validator's overlap warnings are advisory.
+- `verify_deliverables.py` must report 0 errors: five parts in order with page breaks, no notes/gaps leakage, strict "图N" labels and counts, and no private paths or wrong title in `docProps/core.xml`. Its G33/G34 warnings (paper wording, `【待补充】`) are allowed. Exit code 2 means an input file was unreadable.
+- The DOCX step also writes `<名称>_专利申请文件_撰写说明.docx`: it opens with the handover checklist (every `【待补充】`, `notes.handover`, plus ownership, disclosure date and prior-art search), followed by the structured disclosure/time-window section and legacy status text, sufficiency audit, claim plan, module map, support map (v2 per-feature table), term glossary, drawing sources and check results. Keep all non-application content there, not in the application file.
 
 Scripts need Python 3.9+. Pillow and a Chinese font are needed for drawings (the script refuses to render boxes-for-characters); LibreOffice for the PDF. If something is missing, install it or report the limitation — do not hand over drawings that show empty boxes.
 
@@ -68,6 +72,7 @@ Give the user the files and a short message: the invention points claim 1 rests 
 - Fidelity beats completeness. No invented modules, parameters, datasets, hardware, scenarios, effects or numbers. Generalise only along lines the paper itself supports (alternatives it mentions, ablations, a generic description of a component).
 - Claims are definite: no 等、约、可以、例如、优选、不限于 and the like; one final 句号 per claim; dependent claims cite only earlier claims; terms introduced before "所述" is used.
 - Captions under drawings are just "图1", "图2"; titles go in 附图说明. No figure number, title, colour or shading inside an image.
+- Use one Chinese term per concept in the claims, description and drawings. Record the chosen term and the paper's aliases in `term_glossary`; a listed claim must use the term, not an alias.
 - The application text contains the technical disclosure only. Keep evidence boundaries the paper states; move remarks about the drafting, the paper or missing files into `notes`, and requests for material into `notes.handover`.
 - Be honest about what the draft is: it organises and discloses the paper's invention; it does not add inventive substance, and it says nothing about the chance of grant.
 - Keep one invention name (≤25 characters, no brand or model names) consistent across the abstract, claims and 说明书.

@@ -39,8 +39,14 @@ from patent_common import (  # noqa: E402
     abstract_figure_no,
     as_paragraphs,
     claims_list,
+    disclosure_object,
+    normalize_support_map,
+    normalize_term_glossary,
+    parse_iso_date,
     read_json,
     resolve_path,
+    six_months_before,
+    support_map_is_legacy,
     text_units,
 )
 
@@ -351,12 +357,15 @@ def application_body(data: dict[str, Any], figures: list[dict[str, Any]], regist
 
 NOTE_HEADINGS = {
     "source": "来源材料",
+    "disclosure": "公开状态与时间窗（结构化记录）",
     "disclosure_status": "公开状态与新颖性风险",
     "risks": "风险提示",
     "patentability": "可专利性（客体）分析",
     "invention_points": "发明点（区别特征—技术问题—技术效果）",
     "prior_art": "最接近的现有技术",
     "claim_plan": "权利要求布局",
+    "unity": "单一性说明",
+    "module_map": "模块—步骤映射",
     "next_steps": "后续建议",
 }
 
@@ -436,6 +445,118 @@ def sufficiency_items(data: dict[str, Any]) -> list[dict[str, str]]:
     return items
 
 
+EVENT_TYPE_LABELS = {
+    "arxiv": "预印本（arXiv）", "preprint": "预印本", "journal": "期刊/在线出版",
+    "conference": "会议", "proceedings": "论文集/会议出版", "code": "代码",
+    "talk": "报告/演讲", "poster": "海报", "thesis": "学位论文",
+    "project_page": "项目主页", "other": "其他",
+}
+STATUS_LABELS = {"not_public": "尚未公开", "public": "已公开", "unknown": "未知"}
+GRACE_LABELS = {
+    "emergency": "紧急状态/非常情况", "exhibition": "国际展览会",
+    "academic_meeting": "规定的学术/技术会议", "unauthorized_leak": "他人未经同意泄露",
+}
+
+
+def _format_date(value: Any) -> str:
+    if value in (None, ""):
+        return "未提供"
+    parsed = parse_iso_date(value)
+    return parsed.isoformat() if parsed else str(value)
+
+
+def disclosure_conclusion(disclosure: dict[str, Any], status: str, events: list[Any], grace: Any) -> str:
+    """Deterministic conclusion based only on the JSON filing_date (never today)."""
+    filing = parse_iso_date(disclosure.get("filing_date"))
+    dates = []
+    for event in events:
+        if isinstance(event, dict):
+            event_date = parse_iso_date(event.get("date"))
+            if event_date is not None:
+                dates.append(event_date)
+    if status == "public":
+        if not events:
+            text = "标记为已公开，但未列出公开事件；请补充事件、日期和链接。"
+        elif filing is None:
+            text = "缺少申请日，无法判断六个月时间窗；请补充 filing_date。"
+        elif not dates:
+            text = "公开事件缺少有效日期，无法判断是否落入申请日前六个月。"
+        else:
+            earliest = min(dates)
+            cutoff = six_months_before(filing)
+            if earliest < cutoff:
+                text = (f"最早公开日期{earliest.isoformat()}早于申请日前六个月（{cutoff.isoformat()}），"
+                        "公开内容通常构成现有技术。")
+            elif earliest < filing:
+                text = (f"最早公开日期{earliest.isoformat()}在申请日前六个月内；仅专利法第24条规定的四类情形"
+                        "可能挽救新颖性，arXiv、代码、演讲和一般会议不适用。")
+            elif earliest == filing:
+                text = (f"最早公开日期{earliest.isoformat()}与申请日同日；申请日前的公开才构成现有技术，"
+                        "请核实具体时点与申请日。")
+            else:
+                text = (f"最早公开日期{earliest.isoformat()}晚于申请日{filing.isoformat()}，"
+                        "请核实日期或申请日。")
+    elif status == "not_public":
+        if events:
+            text = "标记为尚未公开，但列出了公开事件；请核实状态或事件记录。"
+        else:
+            text = "尚未公开；建议在任何公开（含预印本、会议出版、代码发布、演讲）之前提交申请。"
+    elif status == "unknown":
+        text = "公开状态未知；申请前需核实预印本、会议/期刊出版、代码、项目主页、演讲等公开记录。"
+    else:
+        text = "公开状态未填写或非法，请补充 not_public/public/unknown。"
+    if grace not in (None, ""):
+        text += " 已填写宽限期情形：需在申请时声明并自申请日起两个月内提交证明，普通国际会议不当然适用。"
+    return text
+
+
+def disclosure_section(data: dict[str, Any]) -> list[str]:
+    disclosure, present = disclosure_object(data)
+    if not present:
+        return []
+    parts = [para("公开状态与时间窗（结构化记录）", style="SectionTitle", keep_next=True)]
+    if not isinstance(disclosure, dict):
+        parts.append(para("结构化 disclosure 格式非法，请检查 JSON。"))
+        return parts
+    status = str(disclosure.get("status") or "")
+    events = disclosure.get("events") if isinstance(disclosure.get("events"), list) else []
+    grace = disclosure.get("grace_period_case")
+    parts.append(para(f"公开状态：{STATUS_LABELS.get(status, status or '未填写')}；"
+                      f"申请日：{_format_date(disclosure.get('filing_date'))}；"
+                      f"宽限期情形：{GRACE_LABELS.get(grace, grace or '无')}"))
+    if events:
+        rows = [["类型", "日期", "链接", "备注"]]
+        for event in events:
+            if not isinstance(event, dict):
+                rows.append(["格式非法", "", "", ""])
+                continue
+            event_type = str(event.get("type") or "")
+            rows.append([EVENT_TYPE_LABELS.get(event_type, event_type or "未填写"),
+                         _format_date(event.get("date")),
+                         str(event.get("url") or ""), str(event.get("note") or "")])
+        parts.append(table(rows, align="left"))
+    else:
+        parts.append(para("未列出公开事件。"))
+    parts.append(para(f"判断结论：{disclosure_conclusion(disclosure, status, events, grace)}"))
+    return parts
+
+
+def module_map_section(notes: dict[str, Any]) -> list[str]:
+    module_map = notes.get("module_map")
+    if not isinstance(module_map, list) or not module_map:
+        return []
+    rows = [["权利要求", "模块", "步骤/特征"]]
+    for item in module_map:
+        if not isinstance(item, dict):
+            rows.append(["格式非法", "", ""])
+            continue
+        step = str(item.get("step") or "").strip()
+        feature = str(item.get("feature") or "").strip()
+        rows.append([str(item.get("claim") or ""), str(item.get("module") or ""),
+                     "；".join(value for value in (step, feature) if value)])
+    return [para("模块—步骤映射", style="SectionTitle", keep_next=True), table(rows, align="left")]
+
+
 def notes_body(data: dict[str, Any], figures: list[dict[str, Any]], check_items: list[dict[str, str]]) -> str:
     name = str(data.get("invention_name") or "").strip()
     parts = [para("撰写说明", style="PartTitle", align="center"),
@@ -447,6 +568,8 @@ def notes_body(data: dict[str, Any], figures: list[dict[str, Any]], check_items:
     parts.append(para("待补充材料清单（交接）", style="SectionTitle", keep_next=True))
     parts.append(para("以下内容需由申请人或发明人提供、确认后，才能形成可提交的申请文件；正文中的【待补充】占位与本清单一一对应。", keep_next=True))
     parts.append(table([["类别", "需要提供或确认的内容", "用途"]] + handover_rows(data), align="left"))
+
+    parts.extend(disclosure_section(data))
 
     audit = sufficiency_items(data)
     if audit:
@@ -466,7 +589,7 @@ def notes_body(data: dict[str, Any], figures: list[dict[str, Any]], check_items:
     if source_title and "source" not in notes:
         notes = {"source": f"论文：{source_title}", **notes}
     for key, value in notes.items():
-        if key in {"handover", "sufficiency", "worked_example"}:
+        if key in {"handover", "sufficiency", "worked_example", "disclosure", "module_map"}:
             continue
         heading = NOTE_HEADINGS.get(key, key)
         parts.append(para(heading, style="SectionTitle", keep_next=True))
@@ -483,12 +606,32 @@ def notes_body(data: dict[str, Any], figures: list[dict[str, Any]], check_items:
         for line in claim_tree(claims):
             parts.append(para(line))
 
+    parts.extend(module_map_section(notes))
+
     support = data.get("support_map")
     if isinstance(support, dict) and support:
         parts.append(para("权利要求—论文出处对照", style="SectionTitle", keep_next=True))
-        rows = [["权利要求", "论文出处"]]
-        for key in sorted(support, key=lambda k: int(re.sub(r"\D", "", str(k)) or 0)):
-            rows.append([str(key), "；".join(as_paragraphs(support[key]))])
+        keys = sorted(support, key=lambda k: int(re.sub(r"\D", "", str(k)) or 0))
+        if support_map_is_legacy(support):
+            rows = [["权利要求", "论文出处"]]
+            for key in keys:
+                rows.append([str(key), "；".join(as_paragraphs(support[key]))])
+        else:
+            normalized_support = normalize_support_map(support)
+            rows = [["权利要求", "特征", "论文出处", "说明书位置", "原文摘录"]]
+            for key in keys:
+                for entry in normalized_support.get(str(key), []):
+                    rows.append([str(key), entry["feature"], entry["location"],
+                                 entry["description"], entry["quote"]])
+        parts.append(table(rows, align="left"))
+
+    glossary = normalize_term_glossary(data.get("term_glossary"))
+    if glossary:
+        parts.append(para("术语表", style="SectionTitle", keep_next=True))
+        rows = [["规范术语", "别名", "涉及权利要求", "说明书位置"]]
+        for entry in glossary:
+            rows.append([entry["term"], "、".join(entry["aliases"]),
+                         "、".join(str(num) for num in entry["claims"]), entry["description"]])
         parts.append(table(rows, align="left"))
 
     if figures:

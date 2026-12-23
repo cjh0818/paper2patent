@@ -16,6 +16,13 @@ that a language model tends to miss when reviewing its own text:
   drawings and the abstract figure, step numbers used in drawings but never
   explained in the description;
 - leftover 【待补充】 placeholders, missing claim-to-source support entries;
+- feature-level support_map entries (S05-S11) and term_glossary consistency
+  (S09/S10), plus the structured disclosure record and its six-month time
+  window computed only from filing_date (G10-G21);
+- claim-layout checks: reference bounds (C26), independent carrier-claim
+  references to a method claim (C27), module_map (C28) and multi-independent
+  layouts (C29), plus claim-1 step coverage/reachability and label coverage
+  in the main figure (F11-F13);
 - scope heuristics: code identifiers or negative limitations in claims,
   long enumerations or excessive length in claim 1, a revision/iteration
   mechanism in the claims that no drawing shows as a loop or decision,
@@ -24,7 +31,8 @@ that a language model tends to miss when reviewing its own text:
   missing sufficiency audit (notes.sufficiency).
 
 Usage:
-    python check_patent_draft.py patent_content.json [--json report.json]
+    python check_patent_draft.py patent_content.json [--source paper.txt]
+        [--json report.json]
 
 Exit code 1 when any ERROR is found, otherwise 0. Warnings need a human or
 model judgement; they are not automatically wrong.
@@ -42,12 +50,25 @@ from typing import Any
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from patent_common import (  # noqa: E402
     DESCRIPTION_SECTIONS,
+    DISCLOSURE_EVENT_TYPES,
+    DISCLOSURE_STATUSES,
     FIGURE_NO_RE,
+    GRACE_PERIOD_CASES,
+    STEP_ID_RE,
     abstract_figure_no,
+    as_claim_int,
     as_paragraphs,
     claims_list,
+    description_text,
+    disclosure_object,
     normalize_drawings,
+    normalize_support_map,
+    normalize_term_glossary,
+    normalize_text,
+    parse_iso_date,
     read_json,
+    six_months_before,
+    support_map_is_legacy,
     visible_len,
 )
 
@@ -117,14 +138,7 @@ class Report:
 # Claims
 # ---------------------------------------------------------------------------
 
-def parse_references(text: str) -> list[int]:
-    """Return claim numbers referenced by a dependent claim (expands ranges)."""
-    head = text[:120]
-    match = REF_ALL_NUMS_RE.search(head)
-    if not match:
-        match_simple = REF_RE.search(head)
-        return [int(match_simple.group(1))] if match_simple else []
-    expr = match.group(1)
+def _expand_reference_expression(expr: str) -> list[int]:
     nums: list[int] = []
     for part in re.split(r"[或、，,]", expr):
         part = part.strip()
@@ -133,10 +147,39 @@ def parse_references(text: str) -> list[int]:
         rng = re.split(r"\s*(?:至|到|-|～|~)\s*", part)
         if len(rng) == 2 and rng[0].isdigit() and rng[1].isdigit():
             a, b = int(rng[0]), int(rng[1])
-            nums.extend(range(min(a, b), max(a, b) + 1))
+            a, b = min(a, b), max(a, b)
+            # Guard against pathological ranges such as "1至999999999".
+            nums.extend([a, b] if b - a > 10000 else range(a, b + 1))
         elif part.isdigit():
             nums.append(int(part))
     return nums
+
+
+def parse_references(text: str, limit: int | None = 120) -> list[int]:
+    """Return claim numbers referenced by a claim (expands ranges).
+
+    ``limit`` restricts the search to the claim's opening words, which is
+    enough for dependent claims. Pass ``None`` for carrier claims whose
+    reference may sit near the end (C26/C27 need the whole claim).
+    """
+    head = text[:limit] if limit else text
+    matches: list[tuple[int, str]] = []
+    for match in REF_ALL_NUMS_RE.finditer(head):
+        matches.append((match.start(), match.group(1)))
+    for match in REF_RE.finditer(head):
+        expr = re.sub(r"^(?:根据|如)权利要求\s*", "", match.group(0))
+        matches.append((match.start(), expr))
+    nums: list[int] = []
+    for _, expr in sorted(matches, key=lambda item: item[0]):
+        nums.extend(_expand_reference_expression(expr))
+    # Preserve order while removing duplicates.
+    seen: set[int] = set()
+    unique: list[int] = []
+    for num in nums:
+        if num not in seen:
+            seen.add(num)
+            unique.append(num)
+    return unique
 
 
 def claim_subject(text: str, is_dependent: bool) -> str:
@@ -355,6 +398,10 @@ def check_description(data: dict[str, Any], report: Report) -> None:
         report.warn("D07", "说明书/发明内容", "发明内容未说明有益效果。")
 
 
+def _bigrams(text: str) -> set[str]:
+    return {text[index:index + 2] for index in range(len(text) - 1)} if len(text) > 1 else set()
+
+
 def check_figures(data: dict[str, Any], report: Report) -> None:
     desc = data.get("description") if isinstance(data.get("description"), dict) else {}
     drawing_desc = "\n".join(as_paragraphs(desc.get("drawing_description")))
@@ -402,6 +449,77 @@ def check_figures(data: dict[str, Any], report: Report) -> None:
         if len(fig.get("nodes", [])) > 1 and not fig.get("edges"):
             report.warn("F09", f"图{n}", "附图没有任何连接关系；请按论文原图或说明书补充明确的连线。")
 
+    # Claim-1 step coverage / reachability in the main figure (图1 or 摘要附图).
+    claims = claims_list(data)
+    claim1 = claims[0] if claims else ""
+    steps: list[str] = []
+    for match in STEP_ID_RE.finditer(claim1):
+        if match.group(0) not in steps:
+            steps.append(match.group(0))
+    main_figures = [fig for fig in figures if fig["figure_no"] == 1 or (fig_no is not None and fig["figure_no"] == fig_no)]
+    if steps and main_figures:
+        step_nodes: dict[str, set[str]] = {step: set() for step in steps}
+        for fig in main_figures:
+            for node in fig.get("nodes", []):
+                node_id = str(node.get("id", ""))
+                node_value = f"{node_id} {node.get('label', '')}"
+                for step in steps:
+                    if step in node_value:
+                        step_nodes[step].add(node_id)
+        missing = [step for step in steps if not step_nodes[step]]
+        if missing:
+            report.warn("F11", "说明书附图", f"权利要求1含步骤编号{'、'.join(missing)}，"
+                        "但主图（图1或摘要附图）的节点未覆盖这些步骤。")
+        adjacency: dict[str, set[str]] = {}
+        for fig in main_figures:
+            for edge in fig.get("edges", []):
+                adjacency.setdefault(edge["from"], set()).add(edge["to"])
+
+        def reachable(start: str, target: str) -> bool:
+            seen: set[str] = set()
+            stack = [start]
+            while stack:
+                current = stack.pop()
+                if current == target:
+                    return True
+                if current in seen:
+                    continue
+                seen.add(current)
+                stack.extend(adjacency.get(current, ()))
+            return False
+
+        for previous, current in zip(steps, steps[1:]):
+            if previous == current:
+                continue
+            previous_nodes = step_nodes.get(previous, set())
+            current_nodes = step_nodes.get(current, set())
+            if not previous_nodes or not current_nodes:
+                continue
+            if any(reachable(start, target) for start in previous_nodes for target in current_nodes):
+                continue
+            if any(reachable(target, start) for start in previous_nodes for target in current_nodes):
+                report.warn("F12", "说明书附图", f"权利要求1的相邻步骤{previous}→{current}在主图中仅反向可达，"
+                            "请核对流程方向和依赖关系。")
+            else:
+                report.warn("F12", "说明书附图", f"权利要求1的相邻步骤{previous}→{current}在主图中无可达路径，"
+                            "请补全流程图中的中间步骤或连接。")
+
+    # Node labels should be traceable to the claims and description wording.
+    corpus_norm = normalize_text("\n".join(claims) + "\n" + description_text(data))
+    corpus_grams = _bigrams(corpus_norm)
+    for fig in figures:
+        grams: set[str] = set()
+        for node in fig.get("nodes", []):
+            label = normalize_text(STEP_ID_RE.sub("", str(node.get("label", ""))))
+            grams |= _bigrams(label)
+        if not grams:
+            continue
+        coverage = len(grams & corpus_grams) / len(grams)
+        if coverage < 0.5:
+            report.warn("F13", f"图{fig['figure_no']}",
+                        f"节点标签与权利要求/说明书的 2-gram 覆盖率仅{coverage:.0%}（<50%）；"
+                        "请核对标签是否来自论文与说明书中的同一术语。")
+
 
 def check_support_and_gaps(data: dict[str, Any], claims: list[str], report: Report) -> None:
     support = data.get("support_map")
@@ -434,6 +552,336 @@ CODE_IDENT_RE = re.compile(
 )
 NEGATIVE_RE = re.compile(r"不包括|不包含|不含有?|不设置|不设有|不具有|无需|省略|不采用|不使用|不存在")
 LOOP_TEXT_RE = re.compile(r"修订|重试|重新生成|重新执行|迭代|循环|返回至|返回到|直至|直到|未通过|轮数|收敛|重复执行")
+
+
+def _has_content(value: Any) -> bool:
+    if value is None:
+        return False
+    if isinstance(value, str):
+        return bool(value.strip())
+    if isinstance(value, (list, dict, tuple, set)):
+        return bool(value)
+    return True
+
+
+def check_support_details(data: dict[str, Any], claims: list[str], report: Report) -> None:
+    """Feature-level support checks (S05-S08, S11). Legacy maps stay valid."""
+    support = data.get("support_map")
+    if not isinstance(support, dict) or not support:
+        return
+    if support_map_is_legacy(support):
+        report.info("S05", "support_map", "support_map 使用旧字符串格式；建议改为逐特征对象"
+                    "（claim/feature/location/quote/description），以便核对说明书依据。")
+    normalized = normalize_support_map(support)
+    desc_norm = normalize_text(description_text(data))
+    source = data.get("_source_text")
+    source_norm = normalize_text(source) if isinstance(source, str) and source.strip() else ""
+    for key, entries in normalized.items():
+        key_num = as_claim_int(key)
+        if key_num is None or key_num < 1 or key_num > len(claims):
+            report.warn("S08", f"support_map[{key}]", "support_map 的键不是有效权利要求编号"
+                        f"（应为1–{len(claims)}的数字）。")
+        for entry in entries:
+            if entry["legacy"]:
+                continue
+            where = f"support_map[{key}]"
+            if entry["claim"] is None:
+                report.warn("S08", where, "v2 条目的 claim 缺失或不是数字。")
+            elif key_num is not None and entry["claim"] != key_num:
+                report.warn("S08", where, f"v2 条目的 claim={entry['claim']} 与键 {key} 不一致。")
+            missing = [name for name in ("location", "quote") if not entry[name]]
+            if missing:
+                report.warn("S07", where, f"v2 条目缺少 {'、'.join(missing)}；"
+                            "特征级对照需要论文出处和原文摘录。")
+            feature = normalize_text(entry["feature"])
+            if not feature:
+                report.warn("S06", where, "v2 条目缺少 feature。")
+            elif feature not in desc_norm:
+                report.warn("S06", where, f"特征“{entry['feature'][:30]}”在说明书文字中找不到对应表述。")
+            if source_norm and entry["quote"]:
+                if normalize_text(entry["quote"]) not in source_norm:
+                    report.warn("S11", where, f"原文摘录“{entry['quote'][:30]}”在 --source 论文文本中找不到。")
+    return
+
+
+def check_term_glossary(data: dict[str, Any], claims: list[str], report: Report) -> None:
+    """Term consistency checks (S09-S10)."""
+    raw = data.get("term_glossary")
+    if raw is None:
+        return
+    entries = normalize_term_glossary(raw)
+    if not entries:
+        return
+    desc_norm = normalize_text(description_text(data))
+    for entry in entries:
+        term = entry["term"]
+        term_norm = normalize_text(term)
+        where = f"term_glossary[{term or '?'}]"
+        if not term_norm:
+            report.warn("S09", where, "term_glossary 条目缺少 term。")
+            continue
+        if term_norm not in desc_norm:
+            report.warn("S09", where, f"规范术语“{term}”未在说明书文字中出现。")
+        for claim_no in entry["claims"]:
+            if claim_no < 1 or claim_no > len(claims):
+                report.warn("S10", f"权利要求{claim_no}", f"term_glossary 中的权利要求{claim_no}越界。")
+                continue
+            claim_norm = normalize_text(claims[claim_no - 1])
+            if term_norm in claim_norm:
+                continue
+            aliases = [alias for alias in entry["aliases"]
+                       if normalize_text(alias) and normalize_text(alias) in claim_norm]
+            if aliases:
+                report.warn("S10", f"权利要求{claim_no}", f"权利要求{claim_no}未使用规范术语“{term}”，"
+                            f"而是出现别名“{'、'.join(aliases)}”；请在权利要求中统一术语。")
+            else:
+                report.warn("S10", f"权利要求{claim_no}", f"term_glossary 声明权利要求{claim_no}使用“{term}”，"
+                            "但该权项中未出现该术语。")
+
+
+def check_disclosure(data: dict[str, Any], report: Report) -> None:
+    """Structured disclosure/time-window checks (G10-G21)."""
+    notes = data.get("notes") if isinstance(data.get("notes"), dict) else {}
+    legacy = str(notes.get("disclosure_status") or "").strip()
+    disclosure, present = disclosure_object(data)
+    if present:
+        if not isinstance(disclosure, dict):
+            report.error("G10", "disclosure", "disclosure 应为包含 status/filing_date/events/grace_period_case 的对象。")
+        else:
+            status = disclosure.get("status")
+            if status not in DISCLOSURE_STATUSES:
+                report.error("G10", "disclosure.status",
+                             f"status 非法：{status!r}；应为 not_public/public/unknown。")
+            filing_raw = disclosure.get("filing_date")
+            filing_missing = filing_raw in (None, "")
+            filing = None
+            if not filing_missing:
+                filing = parse_iso_date(filing_raw)
+                if filing is None:
+                    report.error("G10", "disclosure.filing_date",
+                                 f"filing_date 非法：{filing_raw!r}；应为 YYYY-MM-DD 或 null。")
+            events_raw = disclosure.get("events", [])
+            if events_raw is None:
+                events_raw = []
+            if not isinstance(events_raw, list):
+                report.error("G10", "disclosure.events", "events 应为数组。")
+                events: list[Any] = []
+            else:
+                events = events_raw
+            for index, event in enumerate(events, start=1):
+                where = f"disclosure.events[{index}]"
+                if not isinstance(event, dict):
+                    report.error("G10", where, "事件条目应为对象。")
+                    continue
+                event_type = event.get("type")
+                if event_type not in DISCLOSURE_EVENT_TYPES:
+                    report.error("G10", where, f"事件类型{event_type!r}非法；"
+                                 "可用类型见 document-generation.md。")
+            grace = disclosure.get("grace_period_case")
+            grace_filled = grace not in (None, "")
+            if grace_filled and grace not in GRACE_PERIOD_CASES:
+                report.error("G16", "disclosure.grace_period_case",
+                             f"grace_period_case 非法：{grace!r}。")
+            if grace_filled and status != "public":
+                report.error("G16", "disclosure.grace_period_case",
+                             "status 不是 public，却填写了宽限期情形。")
+            if grace in GRACE_PERIOD_CASES:
+                report.warn("G17", "disclosure.grace_period_case",
+                            "已填写宽限期情形：须在申请时声明，并自申请日起两个月内提交证明；"
+                            "普通国际会议不当然属于学术会议情形，需核实会议性质。")
+            if status == "public":
+                if not events:
+                    report.error("G11", "disclosure.events", "status=public 但未列出任何公开事件。")
+                if filing_missing:
+                    report.warn("G15", "disclosure.filing_date", "status=public 但缺少申请日，"
+                                "无法判断六个月宽限期是否覆盖公开事件。")
+            elif status == "unknown":
+                report.info("G18", "disclosure.status", "公开状态为 unknown；请核实后再决定是否申请。")
+            elif status == "not_public" and events:
+                report.warn("G21", "disclosure.events", "status=not_public 但列有公开事件，请核对状态或删除事件。")
+            for index, event in enumerate(events, start=1):
+                if not isinstance(event, dict):
+                    continue
+                date_raw = event.get("date")
+                event_date = parse_iso_date(date_raw)
+                if date_raw in (None, "") or event_date is None:
+                    report.warn("G12", f"disclosure.events[{index}]", "事件日期缺失或格式非法（应为 YYYY-MM-DD）。")
+                    continue
+                if filing is None:
+                    continue
+                cutoff = six_months_before(filing)
+                if event_date < cutoff:
+                    report.warn("G13", f"disclosure.events[{index}]",
+                                f"公开日期{event_date.isoformat()}早于申请日前六个月（{cutoff.isoformat()}）；"
+                                "该公开通常构成现有技术。")
+                elif event_date < filing:
+                    report.warn("G14", f"disclosure.events[{index}]",
+                                f"公开日期{event_date.isoformat()}在申请日前六个月内；仅专利法第24条四类情形可能挽救新颖性，"
+                                "arXiv、代码发布、演讲和一般会议不适用。")
+    elif legacy:
+        report.info("G19", "notes.disclosure_status",
+                    "未提供结构化 disclosure；目前仅依据 notes.disclosure_status 的文字记录。")
+    if not present and not legacy:
+        description = data.get("description")
+        has_description = isinstance(description, dict) and any(as_paragraphs(value) for value in description.values())
+        if has_description or bool(notes):
+            report.warn("G20", "disclosure", "完整草稿既未提供结构化 disclosure，也没有 notes.disclosure_status；"
+                        "请在申请前记录公开状态、日期和事件。")
+    return
+
+
+CARRIER_CATEGORIES = {"电子设备", "存储介质", "程序产品"}
+MODULE_NAME_RE = re.compile(r"([\u4e00-\u9fffA-Za-z0-9]{2,20}模块)")
+MODULE_PREFIX_RE = re.compile(
+    r"^(?:各个|至少一个|包括|包含|所述|用于|以及|和|及|与|各|一个|多个|的)+"
+)
+MODULE_CONNECTOR_RE = re.compile(r"\s*(?:以及|和|及|与)\s*")
+GENERIC_MODULES = {
+    "模块", "各模块", "该模块", "所述模块", "多个模块", "一个模块",
+    "至少一个模块", "程序模块", "功能模块",
+}
+
+
+def _strip_module_prefix(name: str) -> str:
+    name = name.strip()
+    while name:
+        stripped = MODULE_PREFIX_RE.sub("", name, count=1).strip()
+        if stripped == name:
+            break
+        name = stripped
+    return name
+
+
+def _split_module_parts(name: str) -> list[str]:
+    positions: list[tuple[int, int]] = []
+    for match in MODULE_CONNECTOR_RE.finditer(name):
+        left = name[:match.start()].rstrip()
+        right = name[match.end():].strip()
+        # Split only when both sides are already module names. This keeps a
+        # compound name such as "图像获取与处理模块" intact.
+        if left.endswith("模块") and right.endswith("模块"):
+            positions.append((match.start(), match.end()))
+    if not positions:
+        return [name]
+    parts: list[str] = []
+    start = 0
+    for left_index, right_index in positions:
+        part = _strip_module_prefix(name[start:left_index])
+        if part:
+            parts.append(part)
+        start = right_index
+    tail = _strip_module_prefix(name[start:])
+    if tail:
+        parts.append(tail)
+    return parts
+
+
+def _extract_module_names(text: str, mapped_norm: set[str]) -> list[str]:
+    names: list[str] = []
+    for raw in MODULE_NAME_RE.findall(text):
+        name = _strip_module_prefix(raw)
+        if not name:
+            continue
+        # A complete mapped name wins over splitting: compound names such as
+        # "图像获取与处理模块" must not be broken into two modules.
+        if normalize_text(raw) in mapped_norm or normalize_text(name) in mapped_norm:
+            names.append(name)
+            continue
+        names.extend(_split_module_parts(name))
+    return names
+
+
+def check_claim_layout(data: dict[str, Any], claims: list[str], report: Report) -> None:
+    """Claim-layout checks (C26-C29)."""
+    notes = data.get("notes") if isinstance(data.get("notes"), dict) else {}
+    texts: dict[int, str] = {}
+    parents: dict[int, list[int]] = {}
+    independent: list[int] = []
+    for index, raw in enumerate(claims, start=1):
+        body = CLAIM_NO_RE.sub("", raw, count=1).strip()
+        texts[index] = body
+        dependent = bool(re.match(r"\s*(?:根据|如|按照)权利要求", body))
+        refs = parse_references(body, limit=None)
+        if dependent:
+            parents[index] = refs
+        else:
+            independent.append(index)
+        for bad in sorted({ref for ref in refs if ref <= 0 or ref > len(claims)}):
+            report.error("C26", f"权利要求{index}", f"引用的权利要求{bad}越界（有效范围为1–{len(claims)}）。")
+
+    subjects = {index: claim_subject(texts[index], index in parents) for index in texts}
+    method_claims = {
+        index for index in texts if category(subjects.get(index, "")) == "方法"
+    }
+    for index in sorted(texts):
+        # C27 applies to independent carrier claims only. A dependent device /
+        # medium / program-product claim may legitimately refer to the same
+        # category's preceding claim.
+        if index in parents:
+            continue
+        if category(subjects.get(index, "")) not in CARRIER_CATEGORIES:
+            continue
+        refs = parse_references(texts[index], limit=None)
+        if not refs:
+            continue
+        if not any(ref in method_claims for ref in refs):
+            report.error("C27", f"权利要求{index}",
+                         f"主题为“{subjects.get(index, '')}”的权利要求引用范围{refs}中不含方法权利要求；"
+                         "电子设备/存储介质/程序产品权利要求应引用方法权利要求。")
+
+    if "module_map" in notes:
+        module_map = notes.get("module_map")
+        if not isinstance(module_map, list):
+            report.warn("C28", "notes.module_map", "module_map 应为列表。")
+        elif not module_map:
+            report.warn("C28", "notes.module_map", "module_map 为空，模块—步骤映射不全。")
+        else:
+            desc_norm = normalize_text(description_text(data))
+            claim1 = claims[0] if claims else ""
+            claim1_norm = normalize_text(claim1)
+            mapped: dict[int, set[str]] = {}
+            for index, item in enumerate(module_map, start=1):
+                where = f"notes.module_map[{index}]"
+                if not isinstance(item, dict):
+                    report.warn("C28", where, "映射条目应为对象（claim/module/step 或 feature）。")
+                    continue
+                claim_no = as_claim_int(item.get("claim"))
+                module = str(item.get("module") or "").strip()
+                step = str(item.get("step") or "").strip()
+                feature = str(item.get("feature") or "").strip()
+                if claim_no is None or claim_no < 1 or claim_no > len(claims):
+                    report.warn("C28", where, "claim 缺失或越界，无法确定对应的装置权利要求。")
+                if not module:
+                    report.warn("C28", where, "缺少 module，映射不全。")
+                if not step and not feature:
+                    report.warn("C28", where, "缺少 step 或 feature，映射不全。")
+                if module and claim_no is not None and 1 <= claim_no <= len(claims):
+                    claim_norm = normalize_text(texts.get(claim_no, ""))
+                    module_norm = normalize_text(module)
+                    if module_norm not in claim_norm:
+                        report.warn("C28", where, f"模块“{module}”未出现在权利要求{claim_no}中。")
+                    mapped.setdefault(claim_no, set()).add(module_norm)
+                if step and claims:
+                    if step not in claim1 and step not in description_text(data):
+                        report.warn("C28", where, f"步骤“{step}”未在权利要求1或说明书中出现。")
+                if feature:
+                    feature_norm = normalize_text(feature)
+                    if feature_norm not in claim1_norm and feature_norm not in desc_norm:
+                        report.warn("C28", where, f"特征“{feature[:30]}”未在权利要求1或说明书中出现。")
+            mapped_all = {name for values in mapped.values() for name in values}
+            for claim_no, module_norm_set in mapped.items():
+                modules = {
+                    name for name in _extract_module_names(texts.get(claim_no, ""), mapped_all)
+                    if name not in GENERIC_MODULES
+                }
+                missing = sorted(name for name in modules if normalize_text(name) not in module_norm_set)
+                if missing:
+                    report.warn("C28", "notes.module_map",
+                                f"映射不全：权利要求{claim_no}的模块“{'、'.join(missing)}”未映射。")
+
+    if len(independent) > 1 and not _has_content(notes.get("claim_plan")) and not _has_content(notes.get("unity")):
+        report.warn("C29", "权利要求书", f"存在{len(independent)}项独立权利要求，但 notes.claim_plan 与 notes.unity "
+                    "均未说明布局或单一性理由。")
 
 
 def check_claim_scope(data: dict[str, Any], claims: list[str], report: Report) -> None:
@@ -544,12 +992,17 @@ def run_checks(data: dict[str, Any]) -> Report:
     check_description(data, report)
     check_figures(data, report)
     check_support_and_gaps(data, claims, report)
+    check_support_details(data, claims, report)
+    check_term_glossary(data, claims, report)
+    check_disclosure(data, report)
+    check_claim_layout(data, claims, report)
     check_claim_scope(data, claims, report)
     check_dependent_granularity(claims, report)
     check_strength(data, claims, report)
     check_mechanism_drawn(data, claims, report)
     check_sufficiency_audit(data, report)
     data.pop("_independent_claims", None)
+    data.pop("_source_text", None)
     return report
 
 
@@ -566,12 +1019,20 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Check a patent content JSON for formal defects.")
     parser.add_argument("input", type=Path)
     parser.add_argument("--json", type=Path, help="Also write the report as JSON.")
+    parser.add_argument("--source", type=Path,
+                        help="Optional source-paper text; enables the S11 quote check for v2 support_map entries.")
     args = parser.parse_args()
     try:
         data = read_json(args.input)
     except (OSError, ValueError, json.JSONDecodeError) as exc:
         print(f"ERROR: cannot read {args.input}: {exc}", file=sys.stderr)
         return 2
+    if args.source:
+        try:
+            data["_source_text"] = args.source.read_text(encoding="utf-8-sig")
+        except (OSError, UnicodeError) as exc:
+            print(f"ERROR: cannot read source text {args.source}: {exc}", file=sys.stderr)
+            return 2
     report = run_checks(data)
     print(format_report(report))
     if args.json:

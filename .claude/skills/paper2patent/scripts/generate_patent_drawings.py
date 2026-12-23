@@ -577,25 +577,26 @@ def build_primitives(layout: dict[str, Any]) -> tuple[list[dict[str, Any]], tupl
         xs.append(x)
         ys.append(y)
 
-    pending_labels: list[tuple[str, list[tuple[float, float]], bool]] = []
+    pending_labels: list[tuple[str, list[tuple[float, float]], bool, int]] = []
     node_rects = [(n.x - n.w / 2, n.y, n.x + n.w / 2, n.y + n.h) for n in layout["nodes"]]
 
-    for edge in layout["edges"]:
+    for edge_index, edge in enumerate(layout["edges"]):
         pts = edge["points"]
         if len(pts) < 2:
             continue
-        prims.append({"kind": "polyline", "points": pts})
+        prims.append({"kind": "polyline", "points": pts, "edge_index": edge_index})
         prims.append({"kind": "arrow", "tip": pts[-1], "from": pts[-2]})
         if edge["both"]:
             prims.append({"kind": "arrow", "tip": pts[0], "from": pts[1]})
         for p in pts:
             track(*p)
         if edge.get("label"):
-            pending_labels.append((edge["label"], pts, bool(edge.get("back"))))
+            pending_labels.append((edge["label"], pts, bool(edge.get("back")), edge_index))
 
     for node in layout["nodes"]:
         left, top = node.x - node.w / 2, node.y
-        prims.append({"kind": "shape", "shape": node.shape, "x": left, "y": top, "w": node.w, "h": node.h})
+        prims.append({"kind": "shape", "shape": node.shape, "x": left, "y": top,
+                      "w": node.w, "h": node.h, "node_id": node.id})
         prims.append({"kind": "text", "x": node.x, "y": node.cy, "lines": node.lines, "anchor": "middle", "size": FONT})
         track(left, top)
         track(left + node.w, top + node.h)
@@ -607,12 +608,14 @@ def build_primitives(layout: dict[str, Any]) -> tuple[list[dict[str, Any]], tupl
             prims.append({"kind": "text", "x": end[0] + 3, "y": end[1] - 2, "lines": [node.ref], "anchor": "start", "size": FONT})
             track(end[0] + 3 + text_units(node.ref) * FONT, end[1] - 2 - FONT * 0.6)
 
-    for label, pts, is_back in pending_labels:
+    for label, pts, is_back, edge_index in pending_labels:
         lx, ly = place_label(label, pts, node_rects, prefer_last=is_back and text_units(label) > 2)
         size = FONT - 4
         lw = text_units(label) * size
-        prims.append({"kind": "bgrect", "x": lx - 2, "y": ly - size * 0.6, "w": lw + 4, "h": size * 1.2})
-        prims.append({"kind": "text", "x": lx, "y": ly, "lines": [label], "anchor": "start", "size": size})
+        prims.append({"kind": "bgrect", "x": lx - 2, "y": ly - size * 0.6, "w": lw + 4,
+                      "h": size * 1.2, "edge_index": edge_index, "label": label})
+        prims.append({"kind": "text", "x": lx, "y": ly, "lines": [label], "anchor": "start",
+                      "size": size, "edge_index": edge_index})
         track(lx + lw, ly - size * 0.6)
         track(lx, ly + size * 0.6)
 
@@ -623,7 +626,8 @@ def build_primitives(layout: dict[str, Any]) -> tuple[list[dict[str, Any]], tupl
         top_extra = LINE_H + 6 if label else 0
         left, top = min(xs) - pad, min(ys) - pad - top_extra
         right, bottom = max(xs) + pad, max(ys) + pad
-        prims.insert(0, {"kind": "shape", "shape": "process", "x": left, "y": top, "w": right - left, "h": bottom - top})
+        prims.insert(0, {"kind": "shape", "shape": "process", "x": left, "y": top,
+                         "w": right - left, "h": bottom - top, "container": True})
         if label:
             prims.append({"kind": "text", "x": left + 14, "y": top + 6 + LINE_H / 2, "lines": [label], "anchor": "start", "size": FONT})
         if container.get("ref"):
@@ -637,6 +641,104 @@ def build_primitives(layout: dict[str, Any]) -> tuple[list[dict[str, Any]], tupl
 
     bbox = (min(xs), min(ys), max(xs), max(ys)) if xs else (0.0, 0.0, 1.0, 1.0)
     return prims, bbox
+
+
+def _rect_overlap(a: tuple[float, float, float, float],
+                  b: tuple[float, float, float, float]) -> tuple[float, float, float, float] | None:
+    x0, y0 = max(a[0], b[0]), max(a[1], b[1])
+    x1, y1 = min(a[2], b[2]), min(a[3], b[3])
+    if x1 <= x0 or y1 <= y0:
+        return None
+    return (x0, y0, x1, y1)
+
+
+def _shrink_rect(rect: tuple[float, float, float, float], amount: float) -> tuple[float, float, float, float]:
+    return (rect[0] + amount, rect[1] + amount, rect[2] - amount, rect[3] - amount)
+
+
+def _segment_intersects_rect(start: tuple[float, float], end: tuple[float, float],
+                             rect: tuple[float, float, float, float]) -> bool:
+    """Liang-Barsky clipping: does the segment pass through the rectangle?"""
+    x0, y0 = start
+    x1, y1 = end
+    dx, dy = x1 - x0, y1 - y0
+    t0, t1 = 0.0, 1.0
+    for p, q in ((-dx, x0 - rect[0]), (dx, rect[2] - x0), (-dy, y0 - rect[1]), (dy, rect[3] - y0)):
+        if abs(p) < 1e-9:
+            if q < 0:
+                return False
+            continue
+        ratio = q / p
+        if p < 0:
+            if ratio > t1:
+                return False
+            t0 = max(t0, ratio)
+        else:
+            if ratio < t0:
+                return False
+            t1 = min(t1, ratio)
+    return t0 <= t1
+
+
+def check_primitive_overlaps(prims: list[dict[str, Any]]) -> list[str]:
+    """Conservative overlap warnings for boxes, edge labels and unrelated edges.
+
+    Containers are ignored because they are meant to surround everything. Node
+    labels live inside their boxes and are not treated as movable labels.
+    """
+    warnings: list[str] = []
+    node_rects: list[tuple[str, tuple[float, float, float, float]]] = []
+    for prim in prims:
+        if prim.get("kind") == "shape" and not prim.get("container"):
+            node_rects.append((str(prim.get("node_id") or "node"),
+                               (prim["x"], prim["y"], prim["x"] + prim["w"], prim["y"] + prim["h"])))
+    labels: list[tuple[int, str, tuple[float, float, float, float]]] = []
+    for prim in prims:
+        if prim.get("kind") == "bgrect" and "edge_index" in prim:
+            labels.append((int(prim["edge_index"]), str(prim.get("label") or ""),
+                           (prim["x"], prim["y"], prim["x"] + prim["w"], prim["y"] + prim["h"])))
+    edges: list[tuple[int, list[tuple[float, float]]]] = [
+        (int(prim["edge_index"]), prim["points"])
+        for prim in prims if prim.get("kind") == "polyline" and "edge_index" in prim
+    ]
+
+    for index, (name_a, rect_a) in enumerate(node_rects):
+        for name_b, rect_b in node_rects[index + 1:]:
+            overlap = _rect_overlap(rect_a, rect_b)
+            if overlap and overlap[2] - overlap[0] > 2 and overlap[3] - overlap[1] > 2:
+                warnings.append(f"node boxes overlap: {name_a} and {name_b}")
+
+    for index, (edge_a, label_a, rect_a) in enumerate(labels):
+        for edge_b, label_b, rect_b in labels[index + 1:]:
+            overlap = _rect_overlap(rect_a, rect_b)
+            if not overlap:
+                continue
+            area = (overlap[2] - overlap[0]) * (overlap[3] - overlap[1])
+            smaller = min((rect_a[2] - rect_a[0]) * (rect_a[3] - rect_a[1]),
+                          (rect_b[2] - rect_b[0]) * (rect_b[3] - rect_b[1]))
+            if overlap[2] - overlap[0] > 2 and overlap[3] - overlap[1] > 2 and area > 0.15 * smaller:
+                warnings.append(f"edge labels overlap: '{label_a}' and '{label_b}'")
+
+    for edge_index, label, rect in labels:
+        label_area = (rect[2] - rect[0]) * (rect[3] - rect[1])
+        for node_name, node_rect in node_rects:
+            overlap = _rect_overlap(rect, node_rect)
+            if not overlap:
+                continue
+            area = (overlap[2] - overlap[0]) * (overlap[3] - overlap[1])
+            if overlap[2] - overlap[0] > 2 and overlap[3] - overlap[1] > 2 and label_area and area > 0.15 * label_area:
+                warnings.append(f"edge label '{label}' overlaps node {node_name}")
+        inner = _shrink_rect(rect, 3)
+        if inner[2] <= inner[0] or inner[3] <= inner[1]:
+            continue
+        for other_index, points in edges:
+            if other_index == edge_index or len(points) < 2:
+                continue
+            if any(_segment_intersects_rect(a, b, inner) for a, b in zip(points, points[1:])):
+                warnings.append(f"edge label '{label}' overlaps an unrelated edge (edge {other_index + 1})")
+                break
+
+    return warnings
 
 
 def place_label(label: str, pts: list[tuple[float, float]],
@@ -824,7 +926,7 @@ def render_png(prims: list[dict[str, Any]], bbox: tuple[float, float, float, flo
 # ---------------------------------------------------------------------------
 
 def validate(fig: dict[str, Any], layout: dict[str, Any], bbox: tuple[float, float, float, float],
-             width: int, height: int) -> dict[str, Any]:
+             width: int, height: int, prims: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     issues: list[str] = []
     for node in layout["nodes"]:
         if FIGURE_NO_RE.search(node.label):
@@ -854,6 +956,8 @@ def validate(fig: dict[str, Any], layout: dict[str, Any], bbox: tuple[float, flo
         )
     if len(layout["nodes"]) > MAX_NODES_HINT:
         warnings.append(f"{len(layout['nodes'])} nodes; figures over ~{MAX_NODES_HINT} nodes are hard to read — consider splitting")
+    if prims:
+        warnings.extend(check_primitive_overlaps(prims))
     return {
         "canvas_width": width,
         "canvas_height": height,
@@ -923,7 +1027,7 @@ def generate(data: dict[str, Any], json_path: Path, output_dir: Path, prefix: st
                 asset["png_path"] = relpath(png_path, json_path.parent)
             except RuntimeError as exc:
                 errors.append(f"图{n}: PNG not written: {exc}")
-        asset["validation"] = validate(fig, layout, bbox, width, height)
+        asset["validation"] = validate(fig, layout, bbox, width, height, prims)
         asset["image_model_prompt"] = image_model_prompt(fig)
         for w in asset["validation"]["warnings"]:
             warnings.append(f"图{n}: {w}")
