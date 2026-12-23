@@ -1,6 +1,6 @@
 # Document Generation
 
-The JSON contract consumed by the scripts, the generation pipeline and the delivery checks. A complete, check-clean example lives in `assets/example_patent_content.json`; copy its structure.
+The JSON contract consumed by the scripts, the generation pipeline and the delivery checks. A complete, check-clean example lives in `assets/example_patent_content.json`; copy its structure. Paper mode is the default; `source_type: invention_brief` adds a frozen 技术交底书 source and its provenance (see "Invention_brief source mode").
 
 ## JSON contract
 
@@ -82,6 +82,38 @@ Field notes:
 
 Write the JSON with UTF-8 and real Chinese punctuation. Prefer writing it with a file tool rather than shell heredocs, so quotes inside formulas do not break.
 
+## Invention_brief source mode
+
+When the source is a frozen 技术交底书, keep the paper contract and add:
+
+```json
+{
+  "source_type": "invention_brief",
+  "source_title": "交底书标题（仅撰写说明）",
+  "invention_brief": {
+    "slug": "low-light-image-enhancement",
+    "version": 1,
+    "status": "frozen_for_drafting",
+    "frozen_at": "2026-12-01",
+    "sha256": "64位小写十六进制",
+    "contributions_confirmed": true
+  }
+}
+```
+
+Rules:
+
+- `invention_brief` is a **source reference**; `disclosure` remains the application's own publication-status record. Never merge the two.
+- Run the checker with both `--brief <invention_brief.json>` and `--source <invention_brief.md>`. The checker verifies the reference/frozen status (B01), the file/hash/version/contribution (B02), the five `notes.source_categories` keys (B03) and the section-11 open-item handoff (B04).
+- `support_map` keeps the v2 form, but `location` must start with `交底书§` (S12), every entry needs `provenance` (S14), and a necessary `proposed`/`to_verify` feature must appear in `gaps` or `notes.handover` (S13). The old string map is not accepted in brief mode.
+- `notes.source_categories` is required with all five keys: `paper_known`, `new_combination`, `proposed`, `user_unpublished`, `to_verify`. Values are counts or short lists; they are rendered as a notes table, never in the application.
+- `notes.hypotheses` carries the brief's §7 hypotheses (and their `effect_status`); `notes.invention_points` comes from §5; `notes.handover` entries that answer this brief's open items carry `source_item` set to the brief open-item ID (for example `O1`). `gaps` may also name the ID.
+- The brief's effect statuses (`已验证` / `预期` / `待验证`) must survive mapping. A `proposed`/`to_verify` item is never written as a paper fact or as a verified effect; it becomes a gap/handover item.
+- Section mapping is in `input-requirements.md` and `SKILL.md`: §2–3 background/prior art, §4 selection rationale/risks, §5 invention points/claim plan/module map, §6 support map + source categories, §7 hypotheses, §8 effects/sufficiency/gaps, §9 prior art/risks, §10 disclosure/ownership/handover, §11 gaps/handover.
+- The brief contains no full claims. Claim 1 and the claim tree are planned by paper2patent from §5; do not copy a claim set back into the brief.
+- `generate_patent_docx.py` labels the source `交底书`, adds a `来源类别` column to the v2 support table, renders `notes.source_categories`/`notes.hypotheses`, and shows the frozen reference. The application text still contains none of these labels.
+- `verify_deliverables.py` treats `交底书` and `invention_brief` in the application DOCX as G32 leakage.
+
 ## Pipeline
 
 Run from the folder that holds the JSON; `<skill>` is this skill's directory.
@@ -89,6 +121,9 @@ Run from the folder that holds the JSON; `<skill>` is this skill's directory.
 ```bash
 # 1. Formal checks (repeat until no ERROR; judge each WARN)
 python <skill>/scripts/check_patent_draft.py patent.json
+#    brief mode adds the frozen source reference and verifies it:
+# python <skill>/scripts/check_patent_draft.py patent.json \
+#     --brief <frozen>/invention_brief.json --source <frozen>/invention_brief.md
 
 # 2. Drawings: SVG + PNG, updates drawing_assets in the JSON
 python <skill>/scripts/generate_patent_drawings.py patent.json -o out --update-json
@@ -113,6 +148,7 @@ python <skill>/scripts/check_patent_draft.py patent.json --source paper.txt
 
 Options:
 
+- `check_patent_draft.py --brief PATH` (brief mode only) verifies the frozen invention_brief reference; `--source` is the brief Markdown for quote/hash checks. Paper-mode `--source paper.txt` behavior is unchanged.
 - `generate_patent_docx.py --number-paragraphs` prefixes description paragraphs with [0001]-style numbers (useful for review; CNIPA's filing client can also add them).
 - `--embed-svg` additionally embeds the SVG (Word 2016+ then shows vector graphics; the PNG remains the fallback).
 - `--notes-output PATH` / `--no-notes` control the drafting-notes file.
@@ -131,5 +167,6 @@ Before telling the user the files are ready:
 4. Every `【待补充】` is listed in `gaps` and mentioned in your message.
 5. The 撰写说明 file exists and its disclosure/risk section reflects what you found.
 6. File names do not leak private paths; generated files are not committed to any repository unless the user asks.
+7. In brief mode: B01–B04, S12–S14 are clean; `notes.source_categories` has all five keys; every section-11 open item and every proposed/to_verify feature is in `gaps`/`handover`; the `invention_brief` reference, `disclosure` object and brief effect statuses are not mixed.
 
 If LibreOffice, Pillow or a Chinese font is unavailable and cannot be installed, deliver what works (the DOCX needs PNG drawings, so drawings come first) and state the limitation precisely.

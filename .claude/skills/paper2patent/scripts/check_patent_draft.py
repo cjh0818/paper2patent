@@ -41,6 +41,7 @@ model judgement; they are not automatically wrong.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import re
 import sys
@@ -54,13 +55,17 @@ from patent_common import (  # noqa: E402
     DISCLOSURE_STATUSES,
     FIGURE_NO_RE,
     GRACE_PERIOD_CASES,
+    PROVENANCE_CATEGORIES,
+    SOURCE_TYPES,
     STEP_ID_RE,
     abstract_figure_no,
     as_claim_int,
     as_paragraphs,
     claims_list,
+    content_source_type,
     description_text,
     disclosure_object,
+    is_invention_brief,
     normalize_drawings,
     normalize_support_map,
     normalize_term_glossary,
@@ -93,7 +98,7 @@ SPEC_FORBIDDEN = [
 ]
 # Drafting-process remarks that belong in the drafting notes, not the description.
 META_COMMENTARY = (r"论文中|论文未|论文给出|论文所述|根据论文|依据论文|原论文|原文中|本草稿|本稿|初稿编制|编稿|撰写时|"
-                   r"生成过程|未补入|不补造|未补造|未自行|独立运行|skill")
+                   r"生成过程|未补入|不补造|未补造|未自行|独立运行|skill|交底书|invention_brief|来源类别|provenance")
 # Technical clarifications ("该约束针对任务指令长度，而非音乐长度"; "修正回路并不表示重做全部模态处理")
 # are wanted in the description and are deliberately not matched here.
 ABSOLUTE_RE = re.compile(r"保证|必然|彻底|杜绝|完全避免|一切|绝对|百分之百|从根本上|始终能够|万无一失")
@@ -604,6 +609,178 @@ def check_support_details(data: dict[str, Any], claims: list[str], report: Repor
     return
 
 
+BRIEF_REFERENCE_FIELDS = ("slug", "version", "status", "frozen_at", "sha256", "contributions_confirmed")
+
+
+def _normalized_handover_text(data: dict[str, Any]) -> str:
+    """Text of gaps + notes.handover, used by S13/B04 containment checks."""
+    parts: list[str] = []
+    parts.extend(as_paragraphs(data.get("gaps")))
+    notes = data.get("notes") if isinstance(data.get("notes"), dict) else {}
+    raw = notes.get("handover")
+    if isinstance(raw, dict):
+        for category, items in raw.items():
+            parts.append(str(category))
+            parts.extend(as_paragraphs(items))
+    elif isinstance(raw, list):
+        for item in raw:
+            if isinstance(item, dict):
+                parts.extend(str(item.get(key) or "") for key in
+                             ("category", "item", "why", "source_item"))
+            else:
+                parts.extend(as_paragraphs(item))
+    return normalize_text("\n".join(parts))
+
+
+def _handover_mentions(feature: str, handover_text: str, source_item: str = "") -> bool:
+    if source_item and normalize_text(source_item) in handover_text:
+        return True
+    probe = normalize_text(feature)
+    if not probe:
+        return False
+    if probe in handover_text:
+        return True
+    short = probe[:12]
+    return len(short) >= 6 and short in handover_text
+
+
+def _brief_open_items(brief: Any) -> list[dict[str, Any]]:
+    if not isinstance(brief, dict):
+        return []
+    sections = brief.get("sections") if isinstance(brief.get("sections"), dict) else {}
+    section = sections.get("11_open_items_and_next_steps") if isinstance(sections, dict) else None
+    if not isinstance(section, dict) or not isinstance(section.get("open_items"), list):
+        return []
+    return [item for item in section["open_items"] if isinstance(item, dict)]
+
+
+def check_brief_mode(data: dict[str, Any], report: Report) -> None:
+    """Invention-brief input mode: reference/freeze gate (B01/B02), notes
+    source categories (B03), open-item handoff (B04), and the brief-specific
+    support-map checks S12 (location prefix), S13 (unverified handover) and
+    S14 (provenance). Paper mode is unaffected.
+    """
+    raw_source_type = data.get("source_type")
+    if raw_source_type not in (None, "") and str(raw_source_type).strip() not in SOURCE_TYPES:
+        report.error("B01", "source_type", f"source_type 非法：{raw_source_type!r}；应为 paper 或 invention_brief。")
+    if not is_invention_brief(data):
+        if data.get("_brief_given"):
+            report.error("B01", "invention_brief", "提供了 --brief，但 source_type 不是 invention_brief。")
+        if isinstance(data.get("invention_brief"), dict):
+            report.error("B01", "invention_brief",
+                         "提供了 invention_brief 来源引用，但 source_type 不是 invention_brief。")
+        return
+
+    reference = data.get("invention_brief")
+    if not isinstance(reference, dict):
+        report.error("B01", "invention_brief", "invention_brief 模式需要 invention_brief 来源引用对象。")
+        reference = {}
+    else:
+        missing = [field for field in BRIEF_REFERENCE_FIELDS if field not in reference]
+        if missing:
+            report.error("B01", "invention_brief", f"来源引用缺少字段：{'、'.join(missing)}。")
+        if reference.get("status") != "frozen_for_drafting":
+            report.error("B01", "invention_brief.status",
+                         "paper2patent 只接受 status=frozen_for_drafting 的交底书。")
+        if not str(reference.get("slug") or "").strip():
+            report.error("B01", "invention_brief.slug", "来源引用缺少 slug。")
+        if not isinstance(reference.get("version"), int) or isinstance(reference.get("version"), bool) or reference.get("version") < 1:
+            report.error("B01", "invention_brief.version", "来源引用 version 应为 ≥1 的整数。")
+        if parse_iso_date(reference.get("frozen_at")) is None:
+            report.error("B01", "invention_brief.frozen_at", "来源引用 frozen_at 应为有效日期。")
+        sha = str(reference.get("sha256") or "").strip()
+        if not re.fullmatch(r"[0-9a-f]{64}", sha):
+            report.error("B01", "invention_brief.sha256", "来源引用 sha256 应为 64 位小写十六进制。")
+        if reference.get("contributions_confirmed") is not True:
+            report.error("B02", "invention_brief.contributions_confirmed",
+                         "交底书需要确认用户实质性贡献（contributions_confirmed=true）。")
+
+    if data.get("_cli"):
+        if not data.get("_brief_given"):
+            report.error("B02", "invention_brief", "交底书模式缺少 --brief <invention_brief.json>。")
+        if not data.get("_source_given"):
+            report.error("B02", "source", "交底书模式缺少 --source <invention_brief.md>，以核对引文与冻结哈希。")
+
+    if data.get("_brief_error"):
+        report.error("B02", "invention_brief", str(data.get("_brief_error")))
+
+    brief = data.get("_brief")
+    if isinstance(brief, dict):
+        if brief.get("source_type") != "invention_brief":
+            report.error("B01", "brief.source_type", "交底书文件的 source_type 应为 invention_brief。")
+        if brief.get("status") != "frozen_for_drafting":
+            report.error("B01", "brief.status", "交底书文件不是 frozen_for_drafting，不能交给 paper2patent。")
+        if reference:
+            if str(brief.get("slug") or "").strip() != str(reference.get("slug") or "").strip():
+                report.error("B01", "brief.slug", "交底书文件的 slug 与来源引用不一致。")
+            if brief.get("version") != reference.get("version"):
+                report.error("B02", "brief.version", "交底书文件的 version 与来源引用不一致。")
+            if brief.get("frozen_at") != reference.get("frozen_at"):
+                report.error("B01", "brief.frozen_at", "交底书文件的 frozen_at 与来源引用不一致。")
+            if str(brief.get("sha256") or "").strip() != str(reference.get("sha256") or "").strip():
+                report.error("B02", "brief.sha256", "交底书文件的 sha256 与来源引用不一致。")
+        contribution = brief.get("sections", {}).get("10_contributions_and_confirmations", {}) \
+            if isinstance(brief.get("sections"), dict) else {}
+        user_contribution = contribution.get("user_substantive_contribution") if isinstance(contribution, dict) else None
+        if not isinstance(user_contribution, dict) or user_contribution.get("present") is not True \
+                or user_contribution.get("confirmed") is not True:
+            report.error("B02", "brief.user_substantive_contribution",
+                         "交底书缺少已确认的用户实质性贡献，不能进入专利撰写。")
+        source_bytes = data.get("_source_bytes")
+        if isinstance(source_bytes, (bytes, bytearray)) and str(brief.get("sha256") or "").strip():
+            actual = hashlib.sha256(bytes(source_bytes)).hexdigest()
+            if actual != str(brief.get("sha256")).strip():
+                report.error("B02", "source.sha256",
+                             f"--source 交底书 Markdown 的 SHA-256 与交底书文件不一致（实际 {actual}）。")
+
+    notes = data.get("notes") if isinstance(data.get("notes"), dict) else {}
+    categories = notes.get("source_categories")
+    if not isinstance(categories, dict):
+        report.error("B03", "notes.source_categories", "交底书模式需要在 notes.source_categories 列出五种来源类别。")
+    else:
+        missing_categories = [name for name in PROVENANCE_CATEGORIES if name not in categories]
+        if missing_categories:
+            report.error("B03", "notes.source_categories",
+                         f"notes.source_categories 缺少类别：{'、'.join(missing_categories)}。")
+
+    support = data.get("support_map")
+    normalized = normalize_support_map(support)
+    handover_text = _normalized_handover_text(data)
+    for key, entries in normalized.items():
+        for entry in entries:
+            location = entry["location"]
+            if not location.startswith("交底书§"):
+                report.error("S12", f"support_map[{key}]",
+                             f"交底书模式的 location 应以“交底书§”开头，当前为“{location[:30]}”。")
+            if entry["legacy"]:
+                report.error("S14", f"support_map[{key}]",
+                             "交底书模式要求 v2 支持映射并填写 provenance；旧字符串格式无法溯源。")
+                continue
+            provenance = entry.get("provenance") or ""
+            if not provenance:
+                report.error("S14", f"support_map[{key}]", "v2 条目缺少 provenance 来源类别。")
+            elif provenance not in PROVENANCE_CATEGORIES:
+                report.error("S14", f"support_map[{key}]",
+                             f"provenance 非法：{provenance!r}；应为 {'/'.join(PROVENANCE_CATEGORIES)}。")
+            if provenance in {"proposed", "to_verify"} and not _handover_mentions(entry["feature"], handover_text):
+                report.error("S13", f"support_map[{key}]",
+                             f"来源类别为 {provenance} 的特征“{entry['feature'][:30]}”必须在 gaps 或 notes.handover 中交接。")
+
+    if isinstance(brief, dict):
+        for item in _brief_open_items(brief):
+            if item.get("status") == "closed" or item.get("affects_drafting") is False:
+                continue
+            identifier = str(item.get("id") or "").strip()
+            text = str(item.get("item") or "").strip()
+            mentioned = bool(identifier and _handover_mentions("", handover_text, source_item=identifier))
+            if not mentioned and text:
+                mentioned = _handover_mentions(text, handover_text)
+            if not mentioned:
+                report.error("B04", "notes.handover",
+                             f"交底书第 11 节的开放项“{identifier or text[:20]}”未在 gaps 或 notes.handover 中交接"
+                             "（请填写 source_item）。")
+
+
 def check_term_glossary(data: dict[str, Any], claims: list[str], report: Report) -> None:
     """Term consistency checks (S09-S10)."""
     raw = data.get("term_glossary")
@@ -993,6 +1170,7 @@ def run_checks(data: dict[str, Any]) -> Report:
     check_figures(data, report)
     check_support_and_gaps(data, claims, report)
     check_support_details(data, claims, report)
+    check_brief_mode(data, report)
     check_term_glossary(data, claims, report)
     check_disclosure(data, report)
     check_claim_layout(data, claims, report)
@@ -1003,6 +1181,8 @@ def run_checks(data: dict[str, Any]) -> Report:
     check_sufficiency_audit(data, report)
     data.pop("_independent_claims", None)
     data.pop("_source_text", None)
+    for key in ("_brief", "_brief_error", "_brief_given", "_source_given", "_source_bytes", "_cli"):
+        data.pop(key, None)
     return report
 
 
@@ -1020,16 +1200,30 @@ def main() -> int:
     parser.add_argument("input", type=Path)
     parser.add_argument("--json", type=Path, help="Also write the report as JSON.")
     parser.add_argument("--source", type=Path,
-                        help="Optional source-paper text; enables the S11 quote check for v2 support_map entries.")
+                        help="Optional source text; paper text for paper mode, invention_brief.md for brief mode. "
+                             "Enables the S11 quote check for v2 support_map entries.")
+    parser.add_argument("--brief", type=Path,
+                        help="Frozen invention_brief.json for source_type=invention_brief; verifies the reference, "
+                             "hash, confirmation and section-11 handoff.")
     args = parser.parse_args()
     try:
         data = read_json(args.input)
     except (OSError, ValueError, json.JSONDecodeError) as exc:
         print(f"ERROR: cannot read {args.input}: {exc}", file=sys.stderr)
         return 2
+    data["_cli"] = True
+    data["_brief_given"] = bool(args.brief)
+    data["_source_given"] = bool(args.source)
+    if args.brief:
+        try:
+            data["_brief"] = read_json(args.brief)
+        except (OSError, ValueError, json.JSONDecodeError) as exc:
+            data["_brief_error"] = f"无法读取 --brief {args.brief}：{exc}"
     if args.source:
         try:
-            data["_source_text"] = args.source.read_text(encoding="utf-8-sig")
+            raw = args.source.read_bytes()
+            data["_source_bytes"] = raw
+            data["_source_text"] = raw.decode("utf-8-sig")
         except (OSError, UnicodeError) as exc:
             print(f"ERROR: cannot read source text {args.source}: {exc}", file=sys.stderr)
             return 2

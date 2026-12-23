@@ -1,5 +1,33 @@
 # 更新记录
 
+## 2026-12 · direction2disclosure 技能与交底书输入模式
+
+新增独立技能 `direction2disclosure`，并在 `paper2patent` 中增加冻结 `invention_brief`（技术交底书）输入模式。论文模式保持原有行为。
+
+### 新技能
+
+- **工作流**：Intake → CP1 检索范围/公开化查询式确认 → Discovery → CP2 基准与候选池 → Synthesis（2–3 个候选、非拼接理由、创新矩阵、来源标注）→ CP3 选型与用户贡献认领 → 轻量专利检索（高风险回 CP3）→ CP4 冻结。
+- **7 篇 reference**：检索协议（默认 venue/年份/数量、查询隐私、arXiv、可选本地 CVPR 索引降级）、阅读与证据（短摘录、付费墙、公开状态）、合成规则、轻量专利检索、输出 schema（11 节契约、冻结/哈希/版本、交接映射）、公开状态/贡献/权属、质量清单。
+- **校验器** `scripts/validate_invention_brief.py`：仅标准库，校验元数据、11 节、来源类别与证据、效果状态、贡献/申请人/人类发明人确认、冻结与 proposal_only 一致性、冻结最低检索量、Markdown 标题与 SHA-256；退出码 0/1/2。
+- **脱敏示例**：`assets/example_invention_brief.json` + `.md`，合成低照度增强示例，含全部 11 节、贡献表、专利检索、来源类别与冻结哈希；不含真实未公开工作。
+- **硬门禁**：无用户实质性贡献只能 `proposal_only`；AI 不能作为发明人；未标注出处的机制不允许；`已验证` 效果必须有证据；交底书不含完整权利要求；不承诺可专利，不是法律意见。
+
+### paper2patent 交底书模式
+
+- JSON 新增 `source_type: invention_brief` 与 `invention_brief` 来源引用（slug/version/status/frozen_at/sha256/contributions_confirmed）；`disclosure` 仍只表示公开状态，两者不混。
+- 检查器新增 `--brief` / `--source`：B01（来源引用/冻结状态）、B02（文件/哈希/版本/贡献确认）、B03（`notes.source_categories` 五类齐全）、B04（第 11 节开放项交接）；`support_map` 新增 S12（`交底书§` 前缀）、S13（`proposed`/`to_verify` 特征交接）、S14（provenance）。论文模式不触发这些检查。
+- 生成器按来源切换“论文/交底书”标签，支持映射增加来源类别列，撰写说明渲染 `notes.source_categories`、`notes.hypotheses` 与冻结引用；应用文件结构不变。
+- `verify_deliverables.py` 的 G32 新增 `交底书`、`invention_brief`、`来源类别`、`provenance` 泄露检查；检查器 D08 同步识别交底书/来源类别用语。
+- SKILL/references/agents 增加交底书模式输入要求、章节映射、来源与效果规则、附图来源标签、权利要求布局边界和检查清单。
+
+### 限制与兼容
+
+- 不新增 evals、检索脚本、实验验证或完整权利要求（v1.1 再做）；示例与校验器不能衡量或承诺可专利性。
+- `tests/` 仍为本地未跟踪目录；仓库不修改 `.gitignore`，交底书/检索日志/决策日志/PDF 需本地保存或加入 `.git/info/exclude`。
+- 冻结哈希对字节敏感（BOM/CRLF/空格改动都会失配）；任何修改都需要新版本、新哈希和新 CP4 确认。
+- `cvpr-README.md` 不随技能打包，仅作可选本地发现；缺失时自动降级为联网检索。
+- 现有论文模式的 125 个测试保持通过；新增校验/交底书测试由本地测试目录维护。
+
 ## 2026-12 · 检查能力优化
 
 本次在既有生成流程上增强自动检查。示例 JSON 仅调整一处正文措辞（删除对“论文”的引用，`support_map`/`notes` 旧字段结构保持不变），示例仍为 0 ERROR / 0 WARN（新增 S05、G19 两条 INFO）。

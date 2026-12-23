@@ -4,6 +4,8 @@ Read before writing or revising claims. The claims decide what the patent protec
 
 Legal anchors: 专利法第26条第4款 (以说明书为依据，清楚、简要)；实施细则第22–25条；专利审查指南第二部分第二章第3节.
 
+**Invention-brief mode:** the invention points and possible protection subjects come from frozen brief §5. Claim layout, claim tree, dependency structure and claim wording remain this skill's responsibility. Do not add a mechanism, parameter or effect that the brief does not contain; a `proposed`/`to_verify` item that is necessary to the claims must be handed over as a gap (checker S13), not silently written as a known feature.
+
 ## 1. Plan the claim tree first
 
 Write the plan into `notes.claim_plan` (it goes to the drafting notes):

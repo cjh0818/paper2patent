@@ -22,6 +22,36 @@ An abstract alone is not enough for a full draft. In `direct` mode draft what th
 
 The disclosure question matters most; see `patentability-and-disclosure.md`.
 
+## Frozen invention_brief input
+
+When `source_type` is `invention_brief`, the source is a frozen 技术交底书, not a paper. Read `SKILL.md` "Frozen invention_brief input mode" and `document-generation.md` before drafting.
+
+Required files:
+
+- `invention_brief.json` — structured source, `status: frozen_for_drafting`;
+- `invention_brief.md` — the exact UTF-8/LF Markdown whose SHA-256 is stored in the JSON (no BOM, no hash embedded);
+- the lead-in JSON's `invention_brief` reference: `slug`, `version`, `status`, `frozen_at`, `sha256`, `contributions_confirmed`.
+
+Run the checker with both flags:
+
+```bash
+python <skill>/scripts/check_patent_draft.py patent.json \
+    --brief <frozen>/invention_brief.json --source <frozen>/invention_brief.md
+```
+
+Reject and ask for a corrected brief when any of these holds:
+
+- the brief is `proposal_only` (no substantive user contribution);
+- `contributions_confirmed` is not true, or the brief's `user_substantive_contribution` is absent/unconfirmed;
+- the `invention_brief` reference is missing, has a non-frozen status, or its slug/version/`frozen_at` does not match the brief;
+- the SHA-256 of `invention_brief.md` does not match the reference or the brief, or the JSON and Markdown versions disagree;
+- the Markdown is missing, unreadable, has a BOM/CRLF, or is not the frozen file the hash describes;
+- a required section (1–11) or the user's applicant/inventor/ownership confirmation is missing.
+
+Reading scope: read the **whole** brief, with special attention to §5 (selected design, invention points, protection subjects), §6 (evidence rows), §8 (effects and validation), §9 (prior-art risk), §10 (contributions/confirmations) and §11 (open items). Read the sibling Markdown for the exact wording used in quotes. Use brief §2–3 for the background/prior-art context, §4 for the selection rationale, §7 for hypotheses, and §11 for the handover. Do not re-run the literature review or re-synthesise the design.
+
+Input rules that do **not** change: the application is still drafted from the source's technical content only, missing detail stays a `【待补充】` gap, no features/parameters/datasets/effects are invented, and the five parts must be complete. The brief has no full claims; the claim layout remains paper2patent's job.
+
 ## Reading a PDF
 
 - Extract text with layout preserved (e.g. `pdftotext -layout paper.pdf paper.txt`, or the pdf skill if available). Check that equations and tables survived; re-read them from page images where extraction garbles them.

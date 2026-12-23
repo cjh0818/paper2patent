@@ -1,0 +1,4 @@
+interface:
+  display_name: "Direction2Disclosure"
+  short_description: "Turn a research direction into a Chinese invention disclosure"
+  default_prompt: "Use $direction2disclosure to turn my research direction into a Chinese invention disclosure (技术交底书): confirm the search scope at CP1, find a baseline and 2-3 candidates, confirm the design at CP3, check prior art, and freeze an invention_brief.json plus invention_brief.md for paper2patent."

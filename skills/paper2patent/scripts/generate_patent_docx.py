@@ -36,16 +36,19 @@ from xml.sax.saxutils import escape
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from patent_common import (  # noqa: E402
     DESCRIPTION_SECTIONS,
+    PROVENANCE_CATEGORIES,
     abstract_figure_no,
     as_paragraphs,
     claims_list,
     disclosure_object,
+    is_invention_brief,
     normalize_support_map,
     normalize_term_glossary,
     parse_iso_date,
     read_json,
     resolve_path,
     six_months_before,
+    source_label,
     support_map_is_legacy,
     text_units,
 )
@@ -366,6 +369,8 @@ NOTE_HEADINGS = {
     "claim_plan": "权利要求布局",
     "unity": "单一性说明",
     "module_map": "模块—步骤映射",
+    "source_categories": "来源类别",
+    "hypotheses": "假设与待验证事项",
     "next_steps": "后续建议",
 }
 
@@ -405,7 +410,11 @@ def handover_rows(data: dict[str, Any]) -> list[list[str]]:
     elif isinstance(raw, list):
         for item in raw:
             if isinstance(item, dict):
-                rows.append([str(item.get("category") or "其他"), str(item.get("item") or ""), str(item.get("why") or "")])
+                text = str(item.get("item") or "")
+                source_item = str(item.get("source_item") or "").strip()
+                if source_item:
+                    text += f"（交底书§11 {source_item}）"
+                rows.append([str(item.get("category") or "其他"), text, str(item.get("why") or "")])
             else:
                 rows.append(["其他", str(item), ""])
     for item in sufficiency_items(data):
@@ -424,8 +433,11 @@ def handover_rows(data: dict[str, Any]) -> list[list[str]]:
                      "或经发明人确认并标注为示意的实例", "具体实施方式中贯穿全流程的实例，便于理解和支持权利要求"])
     present = {r[0] for r in rows}
     for category, item, why in STANDARD_HANDOVER:
-        if category not in present:
-            rows.append([category, item, why])
+        if category in present:
+            continue
+        if category == "公开情况" and is_invention_brief(data):
+            item = "交底书所列公开状态/事件（论文、预印本、项目主页、演示、代码、报告）的首次公开日期与范围"
+        rows.append([category, item, why])
     return rows
 
 
@@ -557,18 +569,40 @@ def module_map_section(notes: dict[str, Any]) -> list[str]:
     return [para("模块—步骤映射", style="SectionTitle", keep_next=True), table(rows, align="left")]
 
 
+def brief_reference_section(data: dict[str, Any]) -> list[str]:
+    """Render the frozen invention_brief source reference (brief mode only)."""
+    if not is_invention_brief(data):
+        return []
+    reference = data.get("invention_brief")
+    parts = [para("交底书来源与冻结引用", style="SectionTitle", keep_next=True)]
+    if not isinstance(reference, dict):
+        parts.append(para("交底书来源引用缺失或格式非法，请检查 JSON。"))
+        return parts
+    confirmed = reference.get("contributions_confirmed")
+    rows = [["字段", "值"],
+            ["slug", str(reference.get("slug") or "")],
+            ["version", str(reference.get("version") or "")],
+            ["status", str(reference.get("status") or "")],
+            ["frozen_at", _format_date(reference.get("frozen_at"))],
+            ["sha256", str(reference.get("sha256") or "")],
+            ["contributions_confirmed", "是" if confirmed is True else "否" if confirmed is False else str(confirmed or "")]]
+    parts.append(table(rows, align="left"))
+    return parts
+
+
 def notes_body(data: dict[str, Any], figures: list[dict[str, Any]], check_items: list[dict[str, str]]) -> str:
     name = str(data.get("invention_name") or "").strip()
     parts = [para("撰写说明", style="PartTitle", align="center"),
              para("（本文件不属于专利申请文件，供申请人和专利代理师审核使用，提交前请勿混入申请文件。）", align="center"),
              para(f"发明名称：{name}"),
              para(f"生成日期：{_dt.date.today().isoformat()}"),
-             para("本草稿由AI依据所提供的论文材料生成，用于提高撰写效率，不构成法律意见；"
+             para(f"本草稿由AI依据所提供的{source_label(data)}材料生成，用于提高撰写效率，不构成法律意见；"
                   "提交前应由专利代理师结合现有技术检索结果审核权利要求的保护范围、新颖性和创造性。")]
     parts.append(para("待补充材料清单（交接）", style="SectionTitle", keep_next=True))
     parts.append(para("以下内容需由申请人或发明人提供、确认后，才能形成可提交的申请文件；正文中的【待补充】占位与本清单一一对应。", keep_next=True))
     parts.append(table([["类别", "需要提供或确认的内容", "用途"]] + handover_rows(data), align="left"))
 
+    parts.extend(brief_reference_section(data))
     parts.extend(disclosure_section(data))
 
     audit = sufficiency_items(data)
@@ -587,13 +621,18 @@ def notes_body(data: dict[str, Any], figures: list[dict[str, Any]], check_items:
     notes = data.get("notes") if isinstance(data.get("notes"), dict) else {}
     source_title = str(data.get("source_title") or "").strip()
     if source_title and "source" not in notes:
-        notes = {"source": f"论文：{source_title}", **notes}
+        notes = {"source": f"{source_label(data)}：{source_title}", **notes}
     for key, value in notes.items():
         if key in {"handover", "sufficiency", "worked_example", "disclosure", "module_map"}:
             continue
         heading = NOTE_HEADINGS.get(key, key)
         parts.append(para(heading, style="SectionTitle", keep_next=True))
-        if isinstance(value, dict):
+        if key == "source_categories" and isinstance(value, dict):
+            rows = [["来源类别", "数量/内容"]]
+            for category in PROVENANCE_CATEGORIES:
+                rows.append([category, "；".join(as_paragraphs(value.get(category, "")))])
+            parts.append(table(rows, align="left"))
+        elif isinstance(value, dict):
             for k, v in value.items():
                 parts.append(para(f"{k}：{'；'.join(as_paragraphs(v))}"))
         else:
@@ -610,19 +649,25 @@ def notes_body(data: dict[str, Any], figures: list[dict[str, Any]], check_items:
 
     support = data.get("support_map")
     if isinstance(support, dict) and support:
-        parts.append(para("权利要求—论文出处对照", style="SectionTitle", keep_next=True))
+        label = source_label(data)
+        parts.append(para(f"权利要求—{label}出处对照", style="SectionTitle", keep_next=True))
         keys = sorted(support, key=lambda k: int(re.sub(r"\D", "", str(k)) or 0))
         if support_map_is_legacy(support):
-            rows = [["权利要求", "论文出处"]]
+            rows = [["权利要求", f"{label}出处"]]
             for key in keys:
                 rows.append([str(key), "；".join(as_paragraphs(support[key]))])
         else:
             normalized_support = normalize_support_map(support)
-            rows = [["权利要求", "特征", "论文出处", "说明书位置", "原文摘录"]]
+            show_provenance = is_invention_brief(data)
+            rows = [["权利要求", "特征", f"{label}出处"] + (["来源类别"] if show_provenance else []) +
+                    ["说明书位置", "原文摘录"]]
             for key in keys:
                 for entry in normalized_support.get(str(key), []):
-                    rows.append([str(key), entry["feature"], entry["location"],
-                                 entry["description"], entry["quote"]])
+                    row = [str(key), entry["feature"], entry["location"]]
+                    if show_provenance:
+                        row.append(entry.get("provenance", ""))
+                    row += [entry["description"], entry["quote"]]
+                    rows.append(row)
         parts.append(table(rows, align="left"))
 
     glossary = normalize_term_glossary(data.get("term_glossary"))

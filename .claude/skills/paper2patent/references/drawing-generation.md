@@ -77,6 +77,7 @@ The checker warns (code F10) when the claims describe such a mechanism but no dr
 
 ## Fidelity rules for drawings
 
+- **Invention-brief mode:** the source label in a drawing spec is `交底书§5` (or another brief section) rather than `论文§…`. Draw only the selected design's modules/steps from brief §5 and the evidence-backed structure. Do not add a module, branch, step or effect that the frozen brief does not contain; a proposed/to_verify feature is not drawn as an established mechanism until it is handed over and confirmed. A missing connection is a gap, not a guess.
 - **Nodes and edges come from the source.** Use the paper's figure (look at it), its caption and the method text; use the patent text only to normalise terms and numbering.
 - **Never guess a connection.** If the paper does not say how two modules are connected, leave the edge out and add a `【待补充】` gap. The generator never adds edges on its own.
 - Flowchart steps are sequential by definition; branches, loops and parallel paths must be stated in the paper (pseudo-code, "repeat until", "in parallel").

@@ -1,0 +1,641 @@
+{
+  "schema_version": "1.0",
+  "source_type": "invention_brief",
+  "slug": "low-light-image-enhancement",
+  "title": "低照度图像增强方法、装置、电子设备及存储介质",
+  "language": "zh-CN",
+  "status": "frozen_for_drafting",
+  "version": 1,
+  "frozen_at": "2026-12-01",
+  "sha256": "a13dd5608fe68864bf0e9d0995fc417772c6eb6959bf956d1e16d5c0ef24244d",
+  "supersedes": null,
+  "checkpoints": {
+    "cp1": {
+      "confirmed": true,
+      "confirmed_at": "2026-11-08",
+      "summary": "检索范围、年份窗口、数量与三组公开化检索式已确认。"
+    },
+    "cp2": {
+      "confirmed": true,
+      "confirmed_at": "2026-11-15",
+      "summary": "基准 P1、精读池与技术全景已确认。"
+    },
+    "cp3": {
+      "confirmed": true,
+      "confirmed_at": "2026-11-22",
+      "summary": "候选 C1 选定；用户补充暗区标注筛选流程。"
+    },
+    "cp4": {
+      "confirmed": true,
+      "confirmed_at": "2026-12-01",
+      "summary": "交底书文本、贡献归属、申请人/发明人/权属与自身公开状态已确认。"
+    }
+  },
+  "sections": {
+    "1_direction_and_problem": {
+      "direction": "面向低照度成像的噪声抑制与细节保持。",
+      "problem": "低照度图像信噪比低，暗区细节容易丢失；直接增强会放大噪声并造成色彩偏移。",
+      "application_scene": "夜间监控、车载视觉与移动终端成像。",
+      "notes": "本示例为合成内容，不包含真实未公开工作，也不包含未公开模块名或内部项目名。"
+    },
+    "2_search_scope_and_candidates": {
+      "venues": [
+        "CVPR",
+        "ICCV",
+        "ECCV",
+        "NeurIPS",
+        "ICLR",
+        "ICML",
+        "TPAMI",
+        "IJCV",
+        "TIP"
+      ],
+      "year_windows": {
+        "direction": "近3年",
+        "baseline": "近5–10年"
+      },
+      "queries": [
+        {
+          "query": "low-light image enhancement noise aware exposure",
+          "source": "web",
+          "date": "2026-11-10",
+          "url": "https://example.org/search/q1",
+          "hits": 14,
+          "screened": 14,
+          "included": 3,
+          "excluded": 11
+        },
+        {
+          "query": "low-light denoising detail preservation benchmark",
+          "source": "web",
+          "date": "2026-11-10",
+          "url": "https://example.org/search/q2",
+          "hits": 11,
+          "screened": 11,
+          "included": 2,
+          "excluded": 9
+        },
+        {
+          "query": "exposure-aware image enhancement",
+          "source": "arxiv",
+          "date": "2026-11-11",
+          "url": "https://example.org/search/q3",
+          "hits": 8,
+          "screened": 8,
+          "included": 1,
+          "excluded": 7
+        }
+      ],
+      "screened_abstracts": 24,
+      "full_texts_read": 5,
+      "baseline_id": "P1",
+      "candidate_pool": [
+        {
+          "id": "P1",
+          "title": "Synthetic Baseline: Global Brightness Mapping",
+          "citation": "Example Authors, Synthetic Vision Conference, 2023",
+          "year": 2023,
+          "venue": "Synthetic Vision Conference",
+          "url": "https://example.org/p1",
+          "public_status": "public",
+          "decision": "included",
+          "reason": "作为基准：全局亮度映射的代表性合成示例。"
+        },
+        {
+          "id": "P2",
+          "title": "Synthetic Study of Exposure-Aware Denoising",
+          "citation": "Example Authors, Synthetic Vision Conference, 2024",
+          "year": 2024,
+          "venue": "Synthetic Vision Conference",
+          "url": "https://example.org/p2",
+          "public_status": "public",
+          "decision": "included",
+          "reason": "提供局部曝光与噪声约束机制。"
+        },
+        {
+          "id": "P3",
+          "title": "Synthetic Frequency-Domain Noise Decomposition",
+          "citation": "Example Authors, Synthetic Imaging Journal, 2024",
+          "year": 2024,
+          "venue": "Synthetic Imaging Journal",
+          "url": "https://example.org/p3",
+          "public_status": "public",
+          "decision": "included",
+          "reason": "提供频域噪声分解机制。"
+        },
+        {
+          "id": "P4",
+          "title": "Synthetic User Work on Low-Light Denoising",
+          "citation": "用户自有论文（合成示例）",
+          "year": 2026,
+          "venue": "under review",
+          "url": "",
+          "public_status": "under_review",
+          "decision": "included",
+          "reason": "用户指定参考；在审，不作为公开现有技术。"
+        }
+      ]
+    },
+    "3_baseline_and_limitations": {
+      "baseline": {
+        "id": "P1",
+        "title": "Synthetic Baseline: Global Brightness Mapping",
+        "citation": "Example Authors, Synthetic Vision Conference, 2023",
+        "venue": "Synthetic Vision Conference",
+        "year": 2023,
+        "url": "https://example.org/p1",
+        "public_status": {
+          "status": "public",
+          "events": [
+            {
+              "type": "conference",
+              "date": "2023-06-01",
+              "url": "https://example.org/p1",
+              "note": "合成示例会议论文。"
+            }
+          ]
+        }
+      },
+      "limitations": [
+        {
+          "id": "L1",
+          "description": "全局亮度映射在暗区放大噪声。",
+          "evidence_ids": [
+            "E1"
+          ],
+          "why_it_matters": "暗区噪声放大直接降低了弱光场景的可用性。"
+        },
+        {
+          "id": "L2",
+          "description": "缺少局部曝光估计，亮暗过渡区域容易产生色彩偏移。",
+          "evidence_ids": [
+            "E2"
+          ],
+          "why_it_matters": "过渡区域是后续增强和检测的关键区域。"
+        }
+      ]
+    },
+    "4_candidate_designs": {
+      "candidates": [
+        {
+          "id": "C1",
+          "name": "局部曝光估计引导的噪声感知增强",
+          "baseline_limitations": [
+            "L1",
+            "L2"
+          ],
+          "mechanism": "基于局部曝光估计的自适应增益与噪声方差约束。",
+          "mechanism_source": "E2",
+          "integration": "在增强增益前串联局部曝光估计分支，并以噪声方差约束限制暗区增益。",
+          "non_stitching_rationale": "曝光估计与增益约束共享同一噪声模型，噪声方差约束由局部曝光图决定，不是两个独立模块的顺序叠加。",
+          "provenance": "new_combination",
+          "based_on": [
+            "E1",
+            "E2"
+          ],
+          "verification": "在合成低照度数据集上比较 PSNR 与暗区细节保持。",
+          "innovation_matrix": [
+            {
+              "dimension": "表示",
+              "baseline": "全局亮度图",
+              "candidate": "局部曝光图",
+              "prior_art": "逐像素伽马校正"
+            },
+            {
+              "dimension": "监督/约束",
+              "baseline": "无局部约束",
+              "candidate": "噪声方差约束",
+              "prior_art": "全局增益上限"
+            },
+            {
+              "dimension": "失败模式",
+              "baseline": "暗区噪声放大",
+              "candidate": "限制暗区增益并保留细节",
+              "prior_art": "过渡区域色彩偏移"
+            }
+          ],
+          "feasibility": "现有硬件可部署，推理开销可控。",
+          "dependencies": [
+            "局部曝光估计模型",
+            "噪声方差估计"
+          ],
+          "effect_status": "待验证"
+        },
+        {
+          "id": "C2",
+          "name": "频域噪声分解与细节回注",
+          "baseline_limitations": [
+            "L1"
+          ],
+          "mechanism": "频域噪声分解与细节回注。",
+          "mechanism_source": "E3",
+          "integration": "在增强后对高频残差做频域分解，将低频噪声与高频细节分开，再回注细节分量。",
+          "non_stitching_rationale": "噪声分解结果直接决定细节回注的权重，二者共用同一频带划分。",
+          "provenance": "new_combination",
+          "based_on": [
+            "E2",
+            "E3"
+          ],
+          "verification": "在合成低照度数据上比较暗区边缘保持与噪声水平。",
+          "innovation_matrix": [
+            {
+              "dimension": "表示",
+              "baseline": "全局亮度图",
+              "candidate": "频域残差",
+              "prior_art": "小波去噪"
+            },
+            {
+              "dimension": "监督/约束",
+              "baseline": "无噪声分解",
+              "candidate": "按频带约束",
+              "prior_art": "固定频带阈值"
+            },
+            {
+              "dimension": "失败模式",
+              "baseline": "细节与噪声一起放大",
+              "candidate": "需要避免细节过平滑",
+              "prior_art": "细节损失"
+            }
+          ],
+          "feasibility": "需要频域变换，计算开销高于 C1。",
+          "dependencies": [
+            "频域变换",
+            "频带划分"
+          ],
+          "effect_status": "待验证"
+        }
+      ]
+    },
+    "5_selected_design_and_modules": {
+      "selected_candidate": "C1",
+      "selection_rationale": "C1 同时处理 L1 与 L2，集成路径较短，所需依赖均在公开材料中有据；C2 的频域实现成本和不确定性更高。",
+      "invention_points": [
+        {
+          "id": "IP1",
+          "text": "以局部曝光估计结果约束增强增益，并按噪声方差限制暗区放大。",
+          "provenance": "new_combination",
+          "based_on": [
+            "E1",
+            "E2"
+          ],
+          "effect_status": "预期"
+        },
+        {
+          "id": "IP2",
+          "text": "将用户确认的暗区标注筛选流程用于训练样本筛选。",
+          "provenance": "user_unpublished",
+          "confirmed_by_user": true,
+          "evidence_ids": [
+            "E4"
+          ]
+        },
+        {
+          "id": "IP3",
+          "text": "在增强后加入局部对比度回注分支。",
+          "provenance": "proposed",
+          "verification": "在验证集上比较暗区边缘保持指标。",
+          "effect_status": "待验证"
+        }
+      ],
+      "modules": [
+        {
+          "id": "M1",
+          "name": "局部曝光估计模块",
+          "function": "估计局部曝光图。",
+          "provenance": "paper_known",
+          "evidence_ids": [
+            "E2"
+          ]
+        },
+        {
+          "id": "M2",
+          "name": "噪声方差约束模块",
+          "function": "按局部曝光图限制暗区增益。",
+          "provenance": "new_combination",
+          "based_on": [
+            "E1",
+            "E2"
+          ],
+          "verification": "与不加上限的基线比较暗区噪声。"
+        },
+        {
+          "id": "M3",
+          "name": "暗区标注筛选模块",
+          "function": "按用户确认的流程筛选训练样本。",
+          "provenance": "user_unpublished",
+          "confirmed_by_user": true,
+          "evidence_ids": [
+            "E4"
+          ]
+        },
+        {
+          "id": "M4",
+          "name": "对比度回注模块",
+          "function": "增强后回注局部对比度。",
+          "provenance": "proposed",
+          "verification": "对比消融。"
+        }
+      ],
+      "protection_subjects": [
+        "方法",
+        "装置",
+        "电子设备",
+        "存储介质"
+      ],
+      "claim_note": "仅列保护主题，不写完整权利要求；权利要求布局由 paper2patent 阶段完成。"
+    },
+    "6_evidence": {
+      "items": [
+        {
+          "id": "E1",
+          "type": "paper",
+          "title": "Synthetic Baseline: Global Brightness Mapping",
+          "citation": "Example Authors, Synthetic Vision Conference, 2023",
+          "location": "§3.2",
+          "quote": "global brightness mapping amplifies dark-region noise",
+          "url": "https://example.org/p1",
+          "doi": "10.0000/example.0001",
+          "accessed": "2026-11-12",
+          "public_status": "public",
+          "provenance": "paper_known"
+        },
+        {
+          "id": "E2",
+          "type": "paper",
+          "title": "Synthetic Study of Exposure-Aware Denoising",
+          "citation": "Example Authors, Synthetic Vision Conference, 2024",
+          "location": "§4.1，式(2)",
+          "quote": "local exposure constrains the gain in dark regions",
+          "url": "https://example.org/p2",
+          "doi": "10.0000/example.0002",
+          "accessed": "2026-11-12",
+          "public_status": "public",
+          "provenance": "paper_known"
+        },
+        {
+          "id": "E3",
+          "type": "paper",
+          "title": "Synthetic Frequency-Domain Noise Decomposition",
+          "citation": "Example Authors, Synthetic Imaging Journal, 2024",
+          "location": "§3.3",
+          "quote": "the high-frequency residual is decomposed by band",
+          "url": "https://example.org/p3",
+          "doi": "10.0000/example.0003",
+          "accessed": "2026-11-13",
+          "public_status": "public",
+          "provenance": "paper_known"
+        },
+        {
+          "id": "E4",
+          "type": "paper",
+          "title": "用户提供的暗区标注流程（合成示例）",
+          "citation": "用户提供的未公开材料（合成示例）",
+          "location": "用户内部记录（合成示例）",
+          "quote": "用户确认的暗区标注与复核流程",
+          "url": "",
+          "doi": "",
+          "accessed": "2026-11-18",
+          "public_status": "not_public",
+          "provenance": "user_unpublished",
+          "confirmed_by_user": true
+        }
+      ]
+    },
+    "7_new_combination_and_hypotheses": {
+      "combination": "将局部曝光估计、噪声方差约束与用户确认的暗区标注筛选组合为一条增强流程。",
+      "hypotheses": [
+        {
+          "id": "H1",
+          "statement": "局部曝光约束可降低暗区噪声放大。",
+          "provenance": "new_combination",
+          "based_on": [
+            "E1",
+            "E2"
+          ],
+          "verification": "合成数据集消融。",
+          "effect_status": "待验证"
+        },
+        {
+          "id": "H2",
+          "statement": "暗区对比度回注可改善边缘保持。",
+          "provenance": "proposed",
+          "verification": "对比实验。",
+          "effect_status": "待验证"
+        }
+      ]
+    },
+    "8_feasibility_dependencies_and_validation": {
+      "feasibility": "所需组件均有公开实现或用户材料支撑，可在现有 GPU 上验证。",
+      "dependencies": [
+        "局部曝光估计模型",
+        "噪声方差估计",
+        "暗区标注流程"
+      ],
+      "validation_plan": [
+        {
+          "id": "V1",
+          "item": "暗区噪声抑制。",
+          "method": "在同分辨率合成数据上比较 PSNR。",
+          "effect_status": "待验证"
+        },
+        {
+          "id": "V2",
+          "item": "用户标注一致性。",
+          "method": "由第二标注者复核子集。",
+          "effect_status": "待验证"
+        }
+      ],
+      "effects": [
+        {
+          "id": "EF1",
+          "effect": "曝光感知去噪在合成数据集上降低暗区噪声。",
+          "provenance": "paper_known",
+          "evidence_ids": [
+            "E2"
+          ],
+          "effect_status": "已验证",
+          "note": "仅指 E2 在其自身实验中的结果，不代表本组合已验证。"
+        },
+        {
+          "id": "EF2",
+          "effect": "局部曝光估计与噪声方差约束组合后进一步降低暗区噪声放大。",
+          "provenance": "new_combination",
+          "based_on": [
+            "E1",
+            "E2"
+          ],
+          "effect_status": "预期"
+        },
+        {
+          "id": "EF3",
+          "effect": "对比度回注改善边缘保持。",
+          "provenance": "proposed",
+          "verification": "对比实验。",
+          "effect_status": "待验证"
+        }
+      ]
+    },
+    "9_prior_art_and_inventiveness_risk": {
+      "search": {
+        "queries": [
+          "low-light image enhancement noise",
+          "exposure-aware image enhancement patent",
+          "image denoising local exposure patent"
+        ],
+        "databases": [
+          "Google Patents",
+          "CNIPA"
+        ],
+        "date": "2026-11-25",
+        "documents": [
+          {
+            "id": "D1",
+            "title": "基于全局亮度映射的图像增强方法",
+            "number": "CN000000001A",
+            "url": "https://example.org/patent/1",
+            "relevance": "同属低照度增强。",
+            "disclosure_location": "权利要求1、说明书第[0008]段（合成示例）"
+          },
+          {
+            "id": "D2",
+            "title": "Noise-aware image enhancement",
+            "number": "US0000000001A1",
+            "url": "https://example.org/patent/2",
+            "relevance": "噪声感知增强。",
+            "disclosure_location": "权利要求1、说明书第[0012]段（合成示例）"
+          },
+          {
+            "id": "D3",
+            "title": "局部曝光约束的图像增强方法",
+            "number": "CN000000002A",
+            "url": "https://example.org/patent/3",
+            "relevance": "局部曝光约束。",
+            "disclosure_location": "权利要求1、说明书第[0006]段（合成示例）"
+          }
+        ]
+      },
+      "feature_comparison": [
+        {
+          "feature": "局部曝光估计",
+          "our_design": "有。",
+          "prior_art": "D2 公开曝光估计，但未与噪声方差联合约束。",
+          "risk": "中"
+        },
+        {
+          "feature": "噪声方差约束",
+          "our_design": "有。",
+          "prior_art": "D1、D3 未见该约束。",
+          "risk": "中"
+        },
+        {
+          "feature": "暗区标注筛选",
+          "our_design": "有（用户未公开）。",
+          "prior_art": "检索范围内未发现。",
+          "risk": "低"
+        }
+      ],
+      "motivation_obviousness": "D2 已建议将曝光估计用于增益控制，D1/D3 未给出噪声方差约束与暗区标注筛选的结合动机；由于缺少联合约束，仍存在将已有模块组合起来的显而易见性风险。",
+      "risk_level": "中",
+      "return_to_cp3": false,
+      "limitations": "仅使用公开术语和两种数据库，语言/日期范围有限；正式检索由专利代理师完成。"
+    },
+    "10_contributions_and_confirmations": {
+      "contributions": [
+        {
+          "id": "CO1",
+          "item": "局部曝光估计引导的噪声感知增强设计。",
+          "source": "paper",
+          "provenance": "paper_known",
+          "owner": "论文作者（示例）。",
+          "confirmed": true,
+          "evidence_ids": [
+            "E2"
+          ]
+        },
+        {
+          "id": "CO2",
+          "item": "暗区标注筛选流程。",
+          "source": "user",
+          "provenance": "user_unpublished",
+          "owner": "用户（示例）。",
+          "confirmed": true,
+          "confirmed_by_user": true,
+          "evidence_ids": [
+            "E4"
+          ]
+        },
+        {
+          "id": "CO3",
+          "item": "对比度回注分支的集成方案。",
+          "source": "agent_proposed",
+          "provenance": "proposed",
+          "owner": "待确认。",
+          "confirmed": true,
+          "verification": "作为待验证项交由后续阶段确认。"
+        }
+      ],
+      "user_papers": [
+        {
+          "title": "Synthetic User Work on Low-Light Denoising",
+          "citation": "用户自有论文（合成示例）",
+          "public_status": {
+            "status": "under_review",
+            "events": []
+          }
+        }
+      ],
+      "user_substantive_contribution": {
+        "present": true,
+        "description": "用户确认了暗区标注筛选流程和暗区场景定义（合成示例）。",
+        "confirmed": true,
+        "confirmed_at": "2026-11-28"
+      },
+      "applicant": "示例申请人（合成示例）",
+      "inventors": [
+        "示例发明人甲",
+        "示例发明人乙"
+      ],
+      "ownership": "示例申请人单位（合成示例；职务发明安排待正式确认）。",
+      "self_disclosure_status": {
+        "status": "not_public",
+        "events": []
+      },
+      "confirmations": {
+        "substantive_contribution": true,
+        "applicant_ownership": true,
+        "inventors": true,
+        "self_public_status": true
+      }
+    },
+    "11_open_items_and_next_steps": {
+      "open_items": [
+        {
+          "id": "O1",
+          "item": "完成暗区标注流程的完整录制。",
+          "owner": "user",
+          "status": "open",
+          "affects_drafting": true,
+          "affects_sections": [
+            8,
+            10
+          ]
+        },
+        {
+          "id": "O2",
+          "item": "确认对比度回注分支是否纳入独立权利要求。",
+          "owner": "agent",
+          "status": "open",
+          "affects_drafting": true,
+          "affects_sections": [
+            5
+          ]
+        }
+      ],
+      "next_steps": [
+        "提交申请前由专利代理师完成正式检索并复核创造性风险。",
+        "补充暗区标注流程的完整示例。",
+        "由后续专利撰写阶段根据本交底书规划权利要求布局（本文件不包含完整权利要求）。"
+      ]
+    }
+  }
+}

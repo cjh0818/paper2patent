@@ -8,7 +8,7 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
-[快速开始](#快速开始) · [paper2patent Skill](#paper2patent-skill) · [Prompt 模板](#prompt-模板) · [使用须知](#使用须知) · [更新记录](CHANGELOG.md)
+[快速开始](#快速开始) · [paper2patent Skill](#paper2patent-skill) · [direction2disclosure Skill](#direction2disclosure-skill) · [Prompt 模板](#prompt-模板) · [使用须知](#使用须知) · [更新记录](CHANGELOG.md)
 
 </div>
 
@@ -32,6 +32,7 @@
 | 📐 专利附图 | 黑白线条流程图、框图，支持分支、判断、回环和附图标记 |
 | ✅ 自动检查 | 禁用词、单句号、引用关系、引用基础、摘要字数、附图编号与附图标记一致性等 |
 | ⚠️ 风险与缺口 | 论文公开与新颖性、AI/算法发明的客体问题、充分公开核查与待补充材料清单 |
+| 🧭 方向转交底书 | 独立技能 direction2disclosure：CP1–CP4 确认、检索、证据/来源标注、候选合成、轻量专利检索、冻结与交接 |
 
 撰写依据：《专利法》（2020年修正）、《专利法实施细则》（2023年修订）、《专利审查指南》（2026年1月1日施行版）。最后复核：2026-12；《专利审查指南》更新后需复核。
 
@@ -40,6 +41,7 @@
 | 方式 | 适合 | 产出 |
 |---|---|---|
 | **paper2patent Skill**（推荐） | Codex、Claude、Claude Code、Cursor 等支持 Skills 的工具 | Word/PDF 申请文件、黑白附图、撰写说明 |
+| **direction2disclosure Skill** | 有研究方向/种子论文、还没形成交底书的团队 | 冻结的 `invention_brief.json` + `invention_brief.md`、检索日志、决策日志 |
 | **论文转专利 Flash** | 任意大模型对话，快速出一版初稿 | 五部分纯文本 |
 | **论文转专利 Pro** | 需要更细的撰写规范和自检 | 五部分纯文本 |
 | **专利附图生成（Gemini）** | 已有专利文本，生成参考附图 | 附图图片 |
@@ -78,12 +80,15 @@ rm -rf ~/.codex/skills/paper2patent && cp -R skills/paper2patent ~/.codex/skills
 - "请基于论文原文检查这份专利草稿是否有编造内容。"
 - "根据已生成的权利要求书和说明书生成黑白专利附图。"
 - "我的论文已经上传 arXiv 了，还能申请专利吗？"
+- "这是我冻结好的 invention_brief，请按交底书模式生成专利申请文件。"（同时提供 `invention_brief.json` 和 `invention_brief.md`）
 
 ### 输出
 
 - `<名称>_专利申请文件.docx / .pdf`：只含五部分申请文本，每部分另起一页，附图下只标"图N"。
 - `<名称>_专利申请文件_撰写说明.docx`：供申请人和代理师审核，包括待补充材料清单、充分公开核查、公开与新颖性风险、权利要求布局与论文出处对照、附图来源、自动检查结果。
 - 各附图的 SVG 和 PNG 文件。
+
+交底书输入模式（`source_type: invention_brief`）只接受 `frozen_for_drafting` 且贡献已确认的版本；用 `--brief` 与 `--source` 让检查器核对冻结引用/哈希、来源类别、开放项交接和引文。应用正文不会出现交底书、来源类别或撰写说明用语；它们只进入撰写说明。该模式不新增模块、参数、数据集或效果。
 
 运行环境：Python 3.9+；画附图需要 Pillow 和一种中文字体（Windows/macOS 自带字体或 Noto CJK 均可，也可以用环境变量 `PATENT_CJK_FONT` 指定）；导出 PDF 需要 LibreOffice。
 
@@ -108,7 +113,75 @@ skills/paper2patent/                 Skill 主版本（.claude/skills/paper2pate
 │   ├── export_patent_pdf.py         PDF 导出与逐页预览
 │   └── verify_deliverables.py       生成文件验收（结构、分页、图注、信息泄露）
 └── assets/example_patent_content.json   完整的结构化内容示例
+skills/direction2disclosure/         方向转技术交底书技能（独立技能，见上文）
 evals/                               评估方案：评分细则、盲评流程、结构检查脚本
+```
+
+</details>
+
+## direction2disclosure Skill
+
+把"一个研究方向"推进成可交给专利代理师审核的《技术交底书》。独立于 paper2patent；只有冻结后的 `invention_brief` 才交给 paper2patent 写申请文件。**不承诺可专利，不是法律意见。**
+
+### 流程
+
+1. **Intake**：方向、可选种子论文/自有论文/指定基准、检索范围、输出目录、保密性、自身与基准的公开状态。
+2. **CP1 方向与范围**：给出检索范围、数量与公开化查询式，用户确认后才联网。
+3. **Discovery**：筛选摘要、精读全文、选基准；记录查询式/URL/日期/纳入排除、arXiv 标记、公开状态。
+4. **CP2 基准与候选池**：确认基准、精读池与技术全景。
+5. **Synthesis**：2–3 个候选，逐一说明基准局限、借用机制、集成方式、为什么不是简单拼接；创新矩阵、来源标注、验证计划。
+6. **CP3 候选设计与选型**：用户选型；agent 列出空白/待验证项，用户逐项认领或补充自己的未公开贡献，更新设计。
+7. **轻量专利检索**：仅对选定候选，2–3 组查询、3–5 篇对比文件、特征级对比；高风险回 CP3；不是法律意见。
+8. **CP4 冻结**：确认交底书、贡献归属、申请人/发明人/权属、自身公开状态；记录 `frozen_at` 与 `sha256`。
+
+### 安装
+
+```bash
+git clone https://github.com/7toCR/paper2patent.git
+cd paper2patent
+```
+
+| 工具 | 安装方式 |
+|---|---|
+| Codex | `cp -R skills/direction2disclosure ~/.codex/skills/` |
+| Claude Code | 在本仓库内直接可用（`.claude/skills/direction2disclosure/`）；全局使用时复制到 `~/.claude/skills/` |
+| Claude 桌面版 / 网页版 | 把 `skills/direction2disclosure/` 打包为 zip 上传 |
+| Cursor / Windsurf | 引用 `skills/direction2disclosure/` |
+
+### 使用
+
+- "使用 direction2disclosure skill，把低照度图像增强这个方向做成技术交底书，先给我检索范围确认。"
+- "这是我的种子论文和想做的方向，帮我找基准和 2–3 个候选方案。"
+- "我选 C1；请列出还没有想清楚的地方，我来补充自己的未公开工作。"
+- "帮我做一次轻量专利检索，看看 C1 的创造性风险。"
+- "这版确认无误，冻结成交底书，交给 paper2patent。"
+
+### 输出
+
+- `<workdir>/invention_briefs/<slug>/invention_brief.md`：中文为主、保留英文论文标题/术语/引用，与 JSON 同构。
+- `invention_brief.json`：11 节结构化来源；包含版本、`status`、`frozen_at`、`sha256`、CP1–CP4、来源类别 `paper_known` / `new_combination` / `proposed` / `user_unpublished` / `to_verify`、效果状态 `已验证` / `预期` / `待验证`。
+- `search_log.md`、`decision_log.md`：检索与确认过程。
+- 校验：`python3 skills/direction2disclosure/scripts/validate_invention_brief.py <brief>/invention_brief.json --md <brief>/invention_brief.md`。
+
+**隐私与合规**：只发送公开化关键词；未公开模块名、结果、公司信息、内部项目名不进入联网查询；付费墙论文不绕过，由用户提供；交底书、检索日志、决策日志、PDF 都是本地材料，不提交到 git，仓库只保留脱敏合成示例。没有用户实质性贡献只能输出 `proposal_only`，不得冻结或交给 paper2patent；AI 不能作为发明人。交底书第 5 节只写简要发明点和可能的保护主题，不写完整权利要求。
+
+<details>
+<summary><b>direction2disclosure 目录结构</b></summary>
+
+```text
+skills/direction2disclosure/         Skill 主版本（.claude/skills/direction2disclosure/ 为同步镜像）
+├── SKILL.md                         工作流、CP1–CP4、硬门禁与交接
+├── agents/openai.yaml               代理元数据
+├── references/
+│   ├── search-protocol.md           检索范围、隐私、CP1、筛选与 arXiv/本地索引规则
+│   ├── reading-and-evidence.md      证据行、短摘录、付费墙、公开状态、来源语义
+│   ├── synthesis.md                 局限/机制配对、候选、创新矩阵、效果规则
+│   ├── prior-art-check.md           轻量专利检索、高风险回 CP3、法律声明
+│   ├── output-schema.md             JSON/MD 契约、冻结/哈希/版本、paper2patent 交接
+│   ├── disclosure-status.md         公开状态、贡献、权属、人类发明人与 AI 辅助
+│   └── quality-checklist.md         冻结前与交接检查清单
+├── scripts/validate_invention_brief.py  独立 stdlib 校验器
+└── assets/example_invention_brief.json/.md  脱敏合成示例
 ```
 
 </details>

@@ -58,3 +58,19 @@ For every claim feature, point to the paper location in `support_map` (prefer v2
 - Disclosure/novelty assessment and any 客体 or data-ethics risk.
 - Where the handover checklist is and its key items (ownership, disclosure date, missing technical material).
 - Recommendation: review by a patent attorney and a prior-art search before filing.
+
+## G. Brief mode (source_type: invention_brief)
+
+Run `check_patent_draft.py patent.json --brief <invention_brief.json> --source <invention_brief.md>` and require 0 ERROR.
+
+- [ ] `invention_brief` reference is present: slug, version, `status=frozen_for_drafting`, `frozen_at`, sha256, `contributions_confirmed=true`; it matches the brief file (B01/B02).
+- [ ] The brief's user substantive contribution, applicant/inventors/ownership and self-disclosure confirmations are present; the hash of `--source` matches the brief's sha256.
+- [ ] `notes.source_categories` has all five keys (B03); no unlabelled mechanism.
+- [ ] Every `support_map` location starts with `交底书§` (S12); every v2 entry has provenance (S14); every `proposed`/`to_verify` feature is in `gaps` or `notes.handover` (S13).
+- [ ] Every affected brief §11 open item is in `gaps` or `notes.handover` with `source_item` (B04).
+- [ ] Effect statuses (`已验证`/`预期`/`待验证`) are preserved; no unverified effect is written as verified and no proposed module is presented as a paper fact.
+- [ ] No module, step, parameter, dataset, scenario or effect was added beyond the frozen brief; missing detail is a `【待补充】` gap/handover item.
+- [ ] The brief's §5 invention points/protection subjects drive the claim plan; claim layout remains paper2patent's job; no full claims are copied from/to the brief.
+- [ ] `invention_brief` (source reference) and `disclosure` (publication status) remain separate; the baseline/user-paper/self-disclosure statuses are not merged.
+- [ ] The application DOCX contains no `交底书`, `invention_brief`, provenance, `notes` or source-category wording (G32); those are in the 撰写说明.
+- [ ] The 撰写说明 shows the frozen reference, source-category table, hypotheses and provenance column; the handover checklist includes the open items and proposed/to_verify features.

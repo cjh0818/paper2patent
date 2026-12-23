@@ -33,7 +33,7 @@ from patent_common import read_json  # noqa: E402
 W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 DC = "{http://purl.org/dc/elements/1.1/}"
 PART_TITLES = ["说明书摘要", "摘要附图", "权利要求书", "说明书", "说明书附图"]
-LEAK_PHRASES = ["撰写说明", "待补充材料清单", "来源论文", "材料缺口"]
+LEAK_PHRASES = ["撰写说明", "待补充材料清单", "来源论文", "材料缺口", "交底书", "invention_brief", "来源类别", "provenance"]
 NOTES_SECTIONS = ["待补充材料清单", "充分公开核查"]
 ABS_PATH_RE = re.compile(r"(?:[A-Za-z]:\\|/(?:Users|home|private|tmp|var|opt|root|mnt)/|file://)")
 

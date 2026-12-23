@@ -30,6 +30,39 @@ DESCRIPTION_SECTIONS = [
     ("embodiments", "具体实施方式"),
 ]
 
+# Source modes. Missing source_type is the legacy paper mode.
+SOURCE_TYPES = {"paper", "invention_brief"}
+SOURCE_TYPE_PAPER = "paper"
+SOURCE_TYPE_INVENTION_BRIEF = "invention_brief"
+
+# Provenance labels used by a frozen invention brief and carried into the
+# support map / drafting notes by invention_brief mode.
+PROVENANCE_CATEGORIES = (
+    "paper_known",
+    "new_combination",
+    "proposed",
+    "user_unpublished",
+    "to_verify",
+)
+# The brief's effect statuses (section 8/7). They must never be upgraded to
+# "已验证" without evidence.
+EFFECT_STATUSES = ("已验证", "预期", "待验证")
+
+
+def content_source_type(data: dict[str, Any]) -> str:
+    """Return the declared source type, defaulting to paper for legacy JSON."""
+    value = data.get("source_type") if isinstance(data, dict) else None
+    return str(value).strip() if isinstance(value, str) and value.strip() else SOURCE_TYPE_PAPER
+
+
+def is_invention_brief(data: dict[str, Any]) -> bool:
+    return content_source_type(data) == SOURCE_TYPE_INVENTION_BRIEF
+
+
+def source_label(data: dict[str, Any], paper: str = "论文", brief: str = "交底书") -> str:
+    """Label for the source material in the drafting notes (never the application)."""
+    return brief if is_invention_brief(data) else paper
+
 
 # ---------------------------------------------------------------------------
 # JSON / text helpers
@@ -153,7 +186,7 @@ def normalize_support_entry(value: Any, claim_key: Any = None) -> dict[str, Any]
         if not text:
             return None
         return {"legacy": True, "claim": as_claim_int(claim_key), "feature": "",
-                "location": text, "quote": "", "description": ""}
+                "location": text, "quote": "", "description": "", "provenance": ""}
     if isinstance(value, dict):
         return {
             "legacy": False,
@@ -162,6 +195,7 @@ def normalize_support_entry(value: Any, claim_key: Any = None) -> dict[str, Any]
             "location": str(value.get("location") or "").strip(),
             "quote": str(value.get("quote") or "").strip(),
             "description": str(value.get("description") or "").strip(),
+            "provenance": str(value.get("provenance") or "").strip(),
         }
     return None
 

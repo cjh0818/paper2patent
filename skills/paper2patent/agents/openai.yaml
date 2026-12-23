@@ -1,4 +1,4 @@
 interface:
   display_name: "Paper2Patent"
-  short_description: "Draft Chinese invention patent applications from papers"
-  default_prompt: "Use $paper2patent to turn my paper into a Chinese invention patent application draft: check its disclosure status, plan the claims, and generate the DOCX/PDF with patent drawings plus the drafting notes."
+  short_description: "Draft Chinese invention patent applications from papers or frozen briefs"
+  default_prompt: "Use $paper2patent to turn my paper — or a frozen 技术交底书 (invention_brief) — into a Chinese invention patent application draft: check its disclosure status and source, plan the claims, and generate the DOCX/PDF with patent drawings plus the drafting notes."

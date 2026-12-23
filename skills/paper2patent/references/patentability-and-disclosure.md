@@ -94,3 +94,23 @@ Put this in the JSON and the 撰写说明 file (never in the application):
 - `patentability`: one or two sentences on how the claims establish technical character.
 - `handover`: what the applicant must still supply (rendered first in the 撰写说明, together with every `gaps` entry and the standard ownership / disclosure / search items).
 - `next_steps`: e.g. prior-art search by the attorney, supply the missing material, decide on foreign filing before publication, and confirm the applicant and inventors (work done at a university or company is usually a 职务发明, so the employer is normally the applicant).
+
+## 7. Brief mode: self-disclosure vs prior-art public status
+
+A frozen 技术交底书 records three separate public-status records:
+
+1. **the baseline paper's status** — prior art if public;
+2. **the user's own papers** — each with its own status; a public user paper is prior art against the application;
+3. **the design's own status** (`self_disclosure_status`) — the application's own prior disclosure.
+
+Do not merge them. A public baseline or user paper is prior art whatever the design's own status. The design's own public status is the disclosure event that can destroy novelty of its own content; a public status on a baseline says nothing about whether the design itself is still novel.
+
+For the application JSON:
+
+- `disclosure` remains the structured publication record of **this application/design** (`status`, `filing_date`, `events`, `grace_period_case`). Use the brief's `self_disclosure_status` and dates to populate or cross-check it.
+- `invention_brief` is the **source reference** (slug/version/status/frozen_at/sha256/contributions_confirmed). It is not a disclosure object and does not contain `filing_date`, novelty or grace-period conclusions.
+- If the brief's self-disclosure is `public`, apply the same analysis as for a paper: a public pre-filing disclosure is prior art unless one of the four 专利法第24条 cases applies within six months. Do not assume CVPR/NeurIPS/arXiv or a code release qualifies. If the brief is `not_public`, remind the user to file before any public disclosure. If `unknown`, list it as a handover question.
+- The brief's `user_papers` and `baseline.public_status` belong in the notes/handover; do not turn them into the application's `disclosure` record unless they genuinely are this design's disclosure.
+- Whether a user paper or the user's contribution is public affects what can be claimed as the user's unpublished contribution. Confirm it at CP4; never invent a public status.
+
+The legal analysis in sections 1–6 is unchanged. Brief mode adds a source gate (frozen, confirmed contribution, matching hash), not a new patentability standard; a 技术交底书 is still a technical document, not a legal opinion, and paper2patent still makes no promise of grant.
